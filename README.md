@@ -14,7 +14,7 @@
 | --- | --- |
 | [doc/](doc/README.md) | 문서 목차와 읽는 순서 |
 | [doc/origins/](doc/origins/) | 시작 동기와 선행 사례를 담은 원문 |
-| [doc/design/](doc/design/) | 앞으로 작성할 설계 문서 |
+| [doc/design/](doc/design/) | 설계 문서와 결정 기록 |
 | [src/](src/) | TypeScript 소스 |
 | [skills/](skills/) | 분석 결과를 설명으로 정리하는 에이전트 스킬 |
 | [examples/](examples/) | 기능별 입력 자료와 설명 예시 |
