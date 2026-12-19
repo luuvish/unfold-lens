@@ -1,0 +1,342 @@
+{
+  "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+  "behaviors": [
+    {
+      "id": "coffman_graham_layer_bound",
+      "label": "Coffman–Graham 계층 배치"
+    },
+    {
+      "id": "edge_section_end_point_source_south",
+      "label": "노드 아래쪽에서 출발하는 간선 배치"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "option-layer-bound",
+      "kind": "doc",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/options/layered_meta_data_provider.rs",
+        "lines": [
+          537,
+          547
+        ],
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/options/layered_meta_data_provider.rs#L537-L547"
+      }
+    },
+    {
+      "id": "rust-parity-check",
+      "kind": "code",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "plugins/org.eclipse.elk.graph.json/tests/all/layered_java_parity_fixtures_test.rs",
+        "lines": [
+          681,
+          704
+        ],
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/plugins/org.eclipse.elk.graph.json/tests/all/layered_java_parity_fixtures_test.rs#L681-L704"
+      }
+    },
+    {
+      "id": "coffman_graham_layer_bound-input",
+      "kind": "code",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "tests/layered_java_parity/coffman_graham_layer_bound.input.json",
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/tests/layered_java_parity/coffman_graham_layer_bound.input.json"
+      }
+    },
+    {
+      "id": "coffman_graham_layer_bound-expected",
+      "kind": "code",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "tests/layered_java_parity/coffman_graham_layer_bound.expected.json",
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/tests/layered_java_parity/coffman_graham_layer_bound.expected.json"
+      }
+    },
+    {
+      "id": "coffman_graham_layer_bound-impl",
+      "kind": "code",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/p2layers/coffman_graham_layerer.rs",
+        "lines": [
+          195,
+          213
+        ],
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/p2layers/coffman_graham_layerer.rs#L195-L213"
+      }
+    },
+    {
+      "id": "coffman_graham_layer_bound-run",
+      "kind": "observation",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "examples/elk-rs-layered/native-run.json",
+        "pointer": "/cases/coffman_graham_layer_bound"
+      }
+    },
+    {
+      "id": "edge_section_end_point_source_south-input",
+      "kind": "code",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "tests/layered_java_parity/edge_section_end_point_source_south.input.json",
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/tests/layered_java_parity/edge_section_end_point_source_south.input.json"
+      }
+    },
+    {
+      "id": "edge_section_end_point_source_south-expected",
+      "kind": "code",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "tests/layered_java_parity/edge_section_end_point_source_south.expected.json",
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/tests/layered_java_parity/edge_section_end_point_source_south.expected.json"
+      }
+    },
+    {
+      "id": "edge_section_end_point_source_south-impl",
+      "kind": "code",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "plugins/org.eclipse.elk.graph.json/src/org/eclipse/elk/graph/json/json_importer.rs",
+        "lines": [
+          1612,
+          1637
+        ],
+        "url": "https://github.com/openedges/elk-rs/blob/b2732b3488d41a5e7062c07f593dfb3fd5785b38/plugins/org.eclipse.elk.graph.json/src/org/eclipse/elk/graph/json/json_importer.rs#L1612-L1637"
+      }
+    },
+    {
+      "id": "edge_section_end_point_source_south-run",
+      "kind": "observation",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "at": {
+        "path": "examples/elk-rs-layered/native-run.json",
+        "pointer": "/cases/edge_section_end_point_source_south"
+      }
+    },
+    {
+      "id": "coffman_graham_layer_bound-rust-test",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "kind": "run",
+      "at": {
+        "path": "examples/elk-rs-layered/native-run.json",
+        "pointer": "/rustTests/cases/coffman_graham_layer_bound"
+      }
+    },
+    {
+      "id": "edge_section_end_point_source_south-rust-test",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "kind": "run",
+      "at": {
+        "path": "examples/elk-rs-layered/native-run.json",
+        "pointer": "/rustTests/cases/edge_section_end_point_source_south"
+      }
+    }
+  ],
+  "verifications": [
+    {
+      "id": "coffman_graham_layer_bound-parity",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "criterion": {
+        "kind": "parity",
+        "label": "v0.12.7 coffman_graham_layer_bound.expected.json과 파싱된 JSON 비교"
+      },
+      "condition": "coffman_graham_layer_bound.input.json, 추가 옵션 {}",
+      "evidenceIds": [
+        "coffman_graham_layer_bound-run",
+        "coffman_graham_layer_bound-expected",
+        "coffman_graham_layer_bound-input"
+      ],
+      "outcome": "pass"
+    },
+    {
+      "id": "edge_section_end_point_source_south-parity",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "criterion": {
+        "kind": "parity",
+        "label": "v0.12.7 edge_section_end_point_source_south.expected.json과 파싱된 JSON 비교"
+      },
+      "condition": "edge_section_end_point_source_south.input.json, 추가 옵션 {}",
+      "evidenceIds": [
+        "edge_section_end_point_source_south-run",
+        "edge_section_end_point_source_south-expected",
+        "edge_section_end_point_source_south-input"
+      ],
+      "outcome": "pass"
+    },
+    {
+      "id": "coffman_graham_layer_bound-rust-parity",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "criterion": {
+        "kind": "parity",
+        "label": "원본 Rust DOM 및 layout_json 기하 정보 비교"
+      },
+      "condition": "coffman_graham_layer_bound fixture, cargo test",
+      "evidenceIds": [
+        "coffman_graham_layer_bound-rust-test",
+        "coffman_graham_layer_bound-expected",
+        "rust-parity-check"
+      ],
+      "outcome": "pass"
+    },
+    {
+      "id": "edge_section_end_point_source_south-rust-parity",
+      "commit": "b2732b3488d41a5e7062c07f593dfb3fd5785b38",
+      "criterion": {
+        "kind": "parity",
+        "label": "원본 Rust DOM 및 layout_json 기하 정보 비교"
+      },
+      "condition": "edge_section_end_point_source_south fixture, cargo test",
+      "evidenceIds": [
+        "edge_section_end_point_source_south-rust-test",
+        "edge_section_end_point_source_south-expected",
+        "rust-parity-check"
+      ],
+      "outcome": "pass"
+    }
+  ],
+  "links": [
+    {
+      "id": "coffman_graham_layer_bound-implementation",
+      "behaviorId": "coffman_graham_layer_bound",
+      "kind": "implementation",
+      "targetId": "coffman_graham_layer_bound-impl",
+      "confidence": "inferred",
+      "evidenceIds": [
+        "coffman_graham_layer_bound-impl",
+        "coffman_graham_layer_bound-input"
+      ],
+      "reason": "입력이 COFFMAN_GRAHAM을 선택하고 이 소스가 해당 레이어링을 구현한다. 내부 호출을 계측하지는 않았다."
+    },
+    {
+      "id": "coffman_graham_layer_bound-observation",
+      "behaviorId": "coffman_graham_layer_bound",
+      "kind": "observation",
+      "targetId": "coffman_graham_layer_bound-run",
+      "confidence": "confirmed",
+      "evidenceIds": [
+        "coffman_graham_layer_bound-input",
+        "coffman_graham_layer_bound-run"
+      ],
+      "reason": "원본 모델로 실행한 실제 노드의 x 좌표는 n2=12, n1=n3=111이다."
+    },
+    {
+      "id": "coffman_graham_layer_bound-verification",
+      "behaviorId": "coffman_graham_layer_bound",
+      "kind": "verification",
+      "targetId": "coffman_graham_layer_bound-parity",
+      "confidence": "confirmed",
+      "evidenceIds": [
+        "coffman_graham_layer_bound-run",
+        "coffman_graham_layer_bound-expected",
+        "coffman_graham_layer_bound-input"
+      ],
+      "reason": "배포 N-API가 돌려준 JSON을 같은 태그의 Java 기대 JSON과 파싱 후 구조·값 기준으로 비교했다."
+    },
+    {
+      "id": "coffman_graham_layer_bound-spec-candidate",
+      "behaviorId": "coffman_graham_layer_bound",
+      "kind": "specification",
+      "targetId": "option-layer-bound",
+      "confidence": "inferred",
+      "evidenceIds": [
+        "option-layer-bound",
+        "coffman_graham_layer_bound-input"
+      ],
+      "reason": "Layer Bound 옵션의 뜻은 문서화돼 있지만 이 모델은 상한을 명시하지 않으며 이 비교는 내부 레이어별 개수를 직접 검사하지 않는다."
+    },
+    {
+      "id": "edge_section_end_point_source_south-implementation",
+      "behaviorId": "edge_section_end_point_source_south",
+      "kind": "implementation",
+      "targetId": "edge_section_end_point_source_south-impl",
+      "confidence": "inferred",
+      "evidenceIds": [
+        "edge_section_end_point_source_south-impl",
+        "edge_section_end_point_source_south-input"
+      ],
+      "reason": "모델은 기존 edge section의 시작 좌표를 사용하고 이 함수가 해당 필드를 읽는다. 내부 호출이나 최종 좌표를 결정한 분기는 계측하지 않았다."
+    },
+    {
+      "id": "edge_section_end_point_source_south-observation",
+      "behaviorId": "edge_section_end_point_source_south",
+      "kind": "observation",
+      "targetId": "edge_section_end_point_source_south-run",
+      "confidence": "confirmed",
+      "evidenceIds": [
+        "edge_section_end_point_source_south-input",
+        "edge_section_end_point_source_south-run"
+      ],
+      "reason": "원본 모델로 실행한 ab의 시작점은 (42, 52)이며 노드 a의 아래쪽 경계에 있다."
+    },
+    {
+      "id": "edge_section_end_point_source_south-verification",
+      "behaviorId": "edge_section_end_point_source_south",
+      "kind": "verification",
+      "targetId": "edge_section_end_point_source_south-parity",
+      "confidence": "confirmed",
+      "evidenceIds": [
+        "edge_section_end_point_source_south-run",
+        "edge_section_end_point_source_south-expected",
+        "edge_section_end_point_source_south-input"
+      ],
+      "reason": "배포 N-API가 돌려준 JSON을 같은 태그의 Java 기대 JSON과 파싱 후 구조·값 기준으로 비교했다."
+    },
+    {
+      "id": "coffman_graham_layer_bound-rust-verification",
+      "behaviorId": "coffman_graham_layer_bound",
+      "kind": "verification",
+      "targetId": "coffman_graham_layer_bound-rust-parity",
+      "confidence": "confirmed",
+      "evidenceIds": [
+        "coffman_graham_layer_bound-rust-test",
+        "rust-parity-check"
+      ],
+      "reason": "원본 테스트를 해당 모델 하나로 실행했고 DOM과 layout_json의 기하 대조가 통과했다."
+    },
+    {
+      "id": "edge_section_end_point_source_south-rust-verification",
+      "behaviorId": "edge_section_end_point_source_south",
+      "kind": "verification",
+      "targetId": "edge_section_end_point_source_south-rust-parity",
+      "confidence": "confirmed",
+      "evidenceIds": [
+        "edge_section_end_point_source_south-rust-test",
+        "rust-parity-check"
+      ],
+      "reason": "원본 테스트를 해당 모델 하나로 실행했고 DOM과 layout_json의 기하 대조가 통과했다."
+    }
+  ],
+  "specificationSearches": [
+    {
+      "behaviorId": "coffman_graham_layer_bound",
+      "planned": [
+        "대상 커밋의 모델별 동작 명세 전수"
+      ],
+      "inspected": [
+        "crates/elk-layout/README.md",
+        "tests/layered_java_parity/coffman_graham_layer_bound.input.json",
+        "tests/layered_java_parity/coffman_graham_layer_bound.expected.json",
+        "plugins/org.eclipse.elk.graph.json/tests/all/layered_java_parity_fixtures_test.rs",
+        "plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/options/layered_meta_data_provider.rs"
+      ],
+      "state": "partial"
+    },
+    {
+      "behaviorId": "edge_section_end_point_source_south",
+      "planned": [
+        "대상 커밋의 모델별 동작 명세 전수"
+      ],
+      "inspected": [
+        "crates/elk-layout/README.md",
+        "tests/layered_java_parity/edge_section_end_point_source_south.input.json",
+        "tests/layered_java_parity/edge_section_end_point_source_south.expected.json",
+        "plugins/org.eclipse.elk.graph.json/tests/all/layered_java_parity_fixtures_test.rs"
+      ],
+      "state": "partial"
+    }
+  ]
+}
