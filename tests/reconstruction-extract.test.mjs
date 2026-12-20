@@ -57,10 +57,19 @@ test('AT-02·05 Markdown 문장·표·목록, 문서별 중복 번호, 절 제�
     ['WH-001', 3, '`a | b`를 보존한다.'], ['WH-001', 4, 'c를 보존한다.'],
   ]);
   assert.equal(new Set(result.items.map(i => i.key)).size, result.items.length);
+  assert.deepEqual(result.items.slice(-2).map(i => i.externalRevision), ['1', '2']);
   assert.deepEqual(result.relations, []);
   const moved = extractProgram([{ ...files[0], text: '\n' + files[0].text.replace('규칙', '규정') }]);
   assert.equal(moved.items[0].key, result.items[0].key);
   assert.notEqual(moved.items[0].group, result.items[0].group);
+});
+
+test('AT-05 · 인수 조건의 참고 링크를 독립 요구사항으로 집계하지 않는다', () => {
+  const text = '| ID | 판본 | 작업 | 요구와 근거 |\n| --- | --- | --- | --- |\n' +
+    '| WH-004 | 3 | 검토 | 누락 여부를 표시한다. [근거](rules.md) |';
+  const { items } = extractProgram([{ path: 'test.md', text }]);
+  assert.deepEqual(items.map(i => [i.externalId, i.externalRevision, i.name]),
+    [['WH-004', '3', '누락 여부를 표시한다.']]);
 });
 
 test('AT-05 모드와 제공자가 다른 같은 이름의 접점과 처리 코드를 연결하고 실행은 추정하지 않는다', () => {

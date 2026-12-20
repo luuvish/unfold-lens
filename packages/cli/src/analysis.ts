@@ -22,7 +22,8 @@ function summary(view: AnalysisView): string {
   const names = new Map(view.items.map(i => [i.id, i.name]));
   for (const item of view.items) {
     const procedure = procedures.get(item.id);
-    lines.push('', '  [' + area[item.area] + ' · ' + item.kind + '] ' + item.name +
+    const title = [item.externalId, item.externalRevision && '판본 ' + item.externalRevision, item.name].filter(Boolean).join(' · ');
+    lines.push('', '  [' + area[item.area] + ' · ' + item.kind + '] ' + title +
       (procedure ? ' · ' + execution[procedure.execution] : ''),
       '  ' + item.id + '  ' + item.path + ':' + item.start + '-' + item.end);
     if ('selected' in view) lines.push('  ' + item.evidence.excerpt.replaceAll('\n', '\n  '));

@@ -120,7 +120,8 @@ function reportTables(view: AnalysisView): Table[] {
     view.relations.map(r => [ref(r.from), r.kind, ref(r.to), r.condition, term(r.state), r.reason, r.id]));
   add('items', '항목과 원문', ['항목', '영역과 종류', '그룹', '조건', '원본 위치', '원문 발췌', '항목 ID', '근거 ID'],
     view.items.map(i => [
-      [i.externalId, i.name].filter(Boolean).join(' · '), term(i.area) + ' · ' + i.kind,
+      [i.externalId, i.externalRevision && '판본 ' + i.externalRevision, i.name].filter(Boolean).join(' · '),
+      term(i.area) + ' · ' + i.kind,
       list(membership.get(i.id)), i.condition, i.path + ':' + i.start + '–' + i.end,
       i.evidence.excerpt, i.id, i.evidence.id,
     ]));

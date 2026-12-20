@@ -52,14 +52,15 @@ export function extractMarkdown({ path, text }: AnalysisFile, sink: DraftSink): 
   let comment = false;
   let frontMatter = /^---\s*$/.test(lines[0]) && lines.slice(1).some(s => /^(?:---|\.\.\.)\s*$/.test(s));
 
-  function emit(row: number, body: string, id?: string) {
+  function emit(row: number, body: string, id?: string, revision?: string) {
     const section = headings.filter(Boolean).join(' / ');
     for (const name of splitOutsideCode(body, false)) {
-      if (!name) continue;
+      if (!name || /^\[[^\]]+\]\([^)]*\)$/.test(name)) continue;
       sink.add({
         path, start: row, end: row, area: 'spec',
         kind: classify(section, name), name, group: section ? path + ' › ' + section : path,
         ...(id ? { externalId: id } : {}),
+        ...(revision ? { externalRevision: revision } : {}),
       }, id ? 'id/' + id : 'text/' + name);
     }
   }
@@ -99,10 +100,11 @@ export function extractMarkdown({ path, text }: AnalysisFile, sink: DraftSink): 
     if (headers && line.includes('|')) {
       const row = cells(line);
       const idColumn = headers.findIndex(h => /^(?:id|번호|식별자|요구사항 id|requirement id)$/.test(h));
-      const bodyColumn = headers.findIndex(h => /^(?:내용|요구사항|규칙|명세|설명|조건|requirement|description|rule|statement)$/.test(h));
+      const bodyColumn = headers.findIndex(h => /^(?:내용|요구사항|요구와 근거|규칙|명세|설명|조건|requirement|description|rule|statement)$/.test(h));
+      const revColumn = headers.findIndex(h => /^(?:판본|버전|revision|version)$/.test(h));
       const id = plain(row[idColumn] ?? '');
       const body = row[bodyColumn] ?? row.filter((_, index) => index !== idColumn).join(' | ');
-      emit(i + 1, body, id);
+      emit(i + 1, body, id, plain(row[revColumn] ?? ''));
       continue;
     }
     headers = undefined;

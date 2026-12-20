@@ -16,6 +16,7 @@ export interface ItemDraft {
   name: string;
   group: string;
   externalId?: string;
+  externalRevision?: string;
   condition?: string;
 }
 
@@ -63,6 +64,7 @@ export interface AnalysisRelation extends RelationDraft {
 export interface AnalysisGroup { id: string; name: string; area: AnalysisArea }
 export interface GroupMember { groupId: string; itemId: string; reason: string }
 export interface AnalysisScope {
+  extractor?: string;
   files: { path: string; digest: string; lines: number }[];
   excluded: { path: string; reason: string }[];
   limits: string[];
@@ -119,8 +121,8 @@ export function relationFor(
 }
 
 export function itemRevision(item: Omit<ItemDraft, 'group'>, digest: string): string {
-  const { area, kind, name, condition, externalId } = item;
-  return analysisId('revision', { area, kind, name, condition, externalId, digest });
+  const { area, kind, name, condition, externalId, externalRevision } = item;
+  return analysisId('revision', { area, kind, name, condition, externalId, externalRevision, digest });
 }
 
 export function buildAnalysis(

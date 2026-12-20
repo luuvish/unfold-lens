@@ -29,6 +29,8 @@ test('AT-04·09·10·13 · Git 분석, 두 차례 반입, 별도 프로세스의
   assert.equal(a1.parent, source.id);
   const show = (...opts) => json(root,'show','--result',a1.id,...opts);
   const rule = show('--item',s2);
+  assert.deepEqual(show('--find','reject shortage').items.map(i => i.id), [v1]);
+  assert.deepEqual(show('--find','대상에 없는 이름').items, []);
   assert.equal(rule.selected, s2);
   const verify = rule.relations.find(r => r.from === v1);
   assert.equal(verify.to,s2);

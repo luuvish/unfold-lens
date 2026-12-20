@@ -12,6 +12,8 @@ import { compareAnalysis, continueAnalysis } from '@unfold-lens/incremental';
 export { listAnalysisIds };
 
 const MAX_SOURCE = 2 * 1024 * 1024;
+// 추출 규칙이 바뀌면 이전 문장의 분류를 재사용하지 않는다.
+const EXTRACTOR = 'markdown-js-ts/2';
 
 async function collectSource(root: string, commit: string, path: string) {
   if (!supportsAnalysisFile(path) || /(^|\/)(node_modules|\.unfold-lens|dist)\//.test(path)) {
@@ -37,7 +39,7 @@ export async function scanAnalysis(root: string, rev?: string, baseId?: string):
   const changed = new Set(changes.map(c => c.path));
   const paths = await gitListCommitFiles(root, commit);
   const reused = new Set<string>();
-  if (base && !base.parent) {
+  if (base && !base.parent && base.scope.extractor === EXTRACTOR) {
     const existing = new Set(paths);
     for (const { path } of base.scope.files) {
       if (/\.(md|markdown)$/i.test(path) && existing.has(path) && !changed.has(path) &&
@@ -58,6 +60,7 @@ export async function scanAnalysis(root: string, rev?: string, baseId?: string):
   const extraction = extractProgram(files);
   extraction.limits.push('정적 분석만 수행했습니다. 수행 여부와 명세 대응은 별도 근거로 확인합니다.');
   let result = buildAnalysis(commit, files, extraction, excluded);
+  result = sealAnalysis({ ...result, scope: { ...result.scope, extractor: EXTRACTOR } });
   if (base && reused.size) {
     const kept = base.items.filter(item => reused.has(item.path));
     const ids = new Set(kept.map(item => item.id));
