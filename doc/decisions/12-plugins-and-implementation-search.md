@@ -10,7 +10,7 @@
 ## 결정
 
 1. **1차부터 npm 동적 `import()` 기반 플러그인 로딩 체계를 구축한다(`OD-07a`).**
-   - 내장 모듈(`@unfold-lens/runners`, `@unfold-lens/adapters`, `@unfold-lens/toolchains`)과 동일한 인터페이스로 외부 npm 패키지 플러그인(명명 규약 예: `unfold-lens-adapter-*`, `unfold-lens-runner-*`, `unfold-lens-toolchain-*` 또는 스코프 변형)을 동적 `import()`로 적재할 수 있게 한다.
+   - 내장 모듈(`@unfold-lens/runners`, `@unfold-lens/adapters`, `@unfold-lens/toolchains`)과 동일한 인터페이스로 외부 npm 패키지 플러그인(명명 규약 예: `unfold-lens-adapter-*`, `unfold-lens-runner-*`, `unfold-lens-toolchain-*` 또는 스코프 변형)을 동적 `import()`로 적재할 수 있게 한다. 플러그인 공용 인터페이스는 [15 문서](15-pre-implementation-spec-hardening.md)에서 분리한 `@unfold-lens/plugin-sdk`에서 제공한다.
    - 모든 플러그인은 `pluginApiVersion`을 선언하고 로드 시 호환성 검사를 거친다.
    - **보안 경계:** 대상 저장소의 신뢰할 수 없는 `node_modules/`에서 플러그인을 자동 탐색·실행하지 않는다. 플러그인은 Unfold Lens 자신의 실행 환경, 전역 플러그인 디렉터리, 또는 사용자가 `.unfold-lens/config/env.json`에 명시적으로 등록한 신뢰 목록에서만 로드한다.
 2. **2차 `remote`/`vm` Runner는 `git bundle create` 전송, SSH 터널 중계, `import` 동일 검증 회수 규약을 따른다(`OD-07b`).**

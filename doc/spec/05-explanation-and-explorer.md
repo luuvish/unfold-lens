@@ -4,7 +4,7 @@
 | --- | --- |
 | 상태 | 확정 (2026-12-20) |
 | 식별자 접두사 | `UL-EXP`, `UL-UI` |
-| 근거 결정 | [00](../decisions/00-analysis-evidence-and-verification.md), [05](../decisions/05-record-format.md), [06](../decisions/06-behavior-review-core.md), [07](../decisions/07-core-input-output-and-link-rules.md), [09](../decisions/09-monorepo-and-packaging.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [13](../decisions/13-explanation-skills-and-explorer-api.md), [01 원문](../origins/01-project-motivation.md), [02 원문](../origins/02-prior-art-review.md) |
+| 근거 결정 | [00](../decisions/00-analysis-evidence-and-verification.md), [05](../decisions/05-record-format.md), [06](../decisions/06-behavior-review-core.md), [07](../decisions/07-core-input-output-and-link-rules.md), [09](../decisions/09-monorepo-and-packaging.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [13](../decisions/13-explanation-skills-and-explorer-api.md), [15](../decisions/15-pre-implementation-spec-hardening.md), [01 원문](../origins/01-project-motivation.md), [02 원문](../origins/02-prior-art-review.md) |
 | 해소된 미결 결정 | `OD-09`, `OD-10` → [13-explanation-skills-and-explorer-api.md](../decisions/13-explanation-skills-and-explorer-api.md) |
 | 현재 구현 상태 | 미구현 — `skills/` 디렉터리는 `.gitkeep`만 존재하고, `@unfold-lens/explainer`와 `@unfold-lens/explorer`는 아직 없다. |
 
@@ -74,7 +74,7 @@ interface ExplorerViewModel {
     readonly behaviorsTotal: number;
     readonly specification: Readonly<Record<'linked' | 'unconfirmed' | 'not-found-in-scope' | 'unknown', number>>;
     readonly implementation: Readonly<Record<'linked' | 'unconfirmed' | 'not-found-in-scope' | 'unknown', number>>;
-    readonly conformance: { readonly pass: number; readonly fail: number; readonly none: number };
+    readonly conformance: { readonly pass: number; readonly fail: number; readonly conflict: number; readonly none: number };
     readonly issuesCount: number;
   };
   readonly entries: {
@@ -103,7 +103,7 @@ UI 클라이언트(외부 웹 프런트엔드, IDE 확장, 추후 A2UI 렌더러
 | `GET /api/v1/commits/:commit/view-model` | 해당 커밋의 전체 `ExplorerViewModel` JSON |
 | `GET /api/v1/commits/:commit/behaviors/:behaviorId` | 단일 동작의 검토 상세, 연결, 판정, 탐색 범위, 관련 설명 |
 | `GET /api/v1/commits/:commit/specifications/:docId` | 명세 조항 기준 역방향 연결 동작·검증 목록(`bySpecification`) |
-| `GET /api/v1/commits/:commit/evidence/:recordId/slice` | `Store.readArtifactSlice()` 또는 `git show`로 지연 조회한 원본 구간 텍스트·주소·`limits` |
+| `GET /api/v1/commits/:commit/evidence/:recordId/slice` | `Store.readArtifactSlice()` 또는 `git show`로 지연 조회한 원본 구간 텍스트·주소·`limits`(바이너리 감지 시 `{ encoding: 'binary', byteLength, sha256 }` 메타 요약) |
 | `GET /api/v1/diff?base=<c1>&head=<c2>` 또는 `?commit=<c>&platforms=<a,b>` | 커밋 간 또는 플랫폼 간 `DiffResult` JSON([06 문서](06-incremental-and-safety.md)) |
 
 ### (3) 정적 리포트와 A2UI 확장 경계
@@ -145,7 +145,7 @@ flowchart LR
 | `UL-EXP-002` | 1 | `MUST` | 확정 | 에이전트 스킬(`skills/`)은 동작 발견, 정보 묶기, 쉬운 설명 서술, 추론 후보 제안을 담당하되, 실행 사실과 원본 위치는 반드시 도구가 생성한 레코드와 코어 출력에서 인용해야 한다. | [05 문서](../decisions/05-record-format.md) 결정 5, [01 원문](../origins/01-project-motivation.md) 5절 |
 | `UL-EXP-003` | 1 | `MUST` | 확정 | 모든 설명 주장은 **명세에 적힘(`spec`)**, **실행에서 확인(`run`)**, **증명에서 확인(`proof`)**, **검증 판정에서 확인(`verdict`)**, **구현에서 확인(`code`)**, **구현에서 추론(`inference`)**, **미확인(`unknown`)**을 명확히 구분해 표기해야 한다. | [AGENTS.md](../../AGENTS.md), [05 문서](../decisions/05-record-format.md), [11 문서](../decisions/11-schemas-and-review-storage.md) |
 | `UL-EXP-004` | 1 | `MUST` | 확정 | 시나리오 비교 설명은 조건, 결과가 갈린 지점, 최종 결과를 비교표(`comparisons`)와 분기 흐름도(`diagrams`)로 제시하고, 갈림 지점에서 실제 기록된 값·결정 코드·기대 명세로 바로 따라갈 수 있어야 한다. | [README.md](../../README.md), [11 문서](../decisions/11-schemas-and-review-storage.md) |
-| `UL-EXP-005` | 1 | `MUST` | 확정 | 기계 검증기는 설명 JSON의 모든 문장(`sentences`)과 구조화 블록(`comparisons`, `diagrams`)에 대해 ① 문장별 `evidence` 1개 이상 또는 `unknown` 존재 ② `basis`와 가리키는 레코드 `kind` 일치 ③ 설명과 모든 근거 레코드의 `commit` 일치를 검증해야 한다. | [05 문서](../decisions/05-record-format.md), [11 문서](../decisions/11-schemas-and-review-storage.md) |
+| `UL-EXP-005` | 2 | `MUST` | 확정 | 기계 검증기는 설명 JSON의 모든 문장(`sentences`)과 구조화 블록(`comparisons`, `diagrams`)에 대해 ① 문장 및 비교표 셀(`ComparisonCell`)별 `evidence` 1개 이상 또는 `unknown` 존재 ② `basis`와 가리키는 레코드 `kind` 일치 ③ 설명과 모든 근거 레코드의 `commit` 일치를 검증해야 한다. | [05 문서](../decisions/05-record-format.md), [11 문서](../decisions/11-schemas-and-review-storage.md), [15 문서](../decisions/15-pre-implementation-spec-hardening.md) |
 | `UL-EXP-006` | 1 | `MUST` | 확정 | 설명 파일은 동작·기능 입구 아래 결과 요약·비교표·흐름도·문장별 근거를 담는 하이브리드 구조로 구성하고, `skills/`는 역할별 3개 스킬(`unfold-lens-review`, `unfold-lens-explain`, `unfold-lens-compare`)과 통합 진입 스킬(`unfold-lens`)을 제공하며 모두 `unfold-lens ... --json` CLI를 경유해야 한다. | [13 문서](../decisions/13-explanation-skills-and-explorer-api.md), 3절 |
 | `UL-EXP-007` | 1 | `SHOULD` | 확정 | 설명에 포함되는 미확인(`unknown`)과 관측 한계 서술은 해당 동작의 `SpecificationSearch`·`ImplementationSearch` 범위 및 인용 레코드의 `limits`와 모순되지 않도록 검증·보조해야 한다. | 2절 |
 
@@ -155,7 +155,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | `UL-UI-001` | 1 | `MUST` | 확정 | 정적 리포트(HTML/Markdown)와 읽기 전용 탐색 HTTP API(`/api/v1`)는 `@unfold-lens/explorer`가 생성한 **동일한 읽기 전용 `ExplorerViewModel`**을 공유해야 한다. | [doc/README.md](../README.md), [13 문서](../decisions/13-explanation-skills-and-explorer-api.md), 4절 |
 | `UL-UI-002` | 1 | `MUST` | 확정 | 탐색 데이터(`ExplorerViewModel`과 `/api/v1`)는 ① 기능별 ② 시나리오별 ③ 명세별 ④ 관찰 결과·질문별 4대 진입점을 제공하고, 설명·동작에서 원본으로 이동하는 정방향 탐색과 원본에서 관련 동작·설명을 찾는 역방향 탐색을 모두 지원해야 한다. | [01 원문](../origins/01-project-motivation.md) 3절, [06 문서](../decisions/06-behavior-review-core.md) |
-| `UL-UI-003` | 1 | `MUST` | 확정 | 정적 리포트와 탐색 API는 `specification`(`linked`\|`unconfirmed`\|`not-found-in-scope`\|`unknown`), `implementation`(`linked`\|`unconfirmed`\|`not-found-in-scope`\|`unknown`), `checks[].state`(`executed`\|`not-run`\|`unknown`), `verifications`(`test`\|`parity`)와 `conformance`(`specification` 부합/불일치 및 `platform`)를 단일 상태나 점수로 합치지 않고 구분 제공해야 한다. | [06 문서](../decisions/06-behavior-review-core.md), [07 문서](../decisions/07-core-input-output-and-link-rules.md), [12 문서](../decisions/12-plugins-and-implementation-search.md) |
+| `UL-UI-003` | 2 | `MUST` | 확정 | 정적 리포트와 탐색 API는 `specification`(`linked`\|`unconfirmed`\|`not-found-in-scope`\|`unknown`), `implementation`(`linked`\|`unconfirmed`\|`not-found-in-scope`\|`unknown`), `checks[].state`(`executed`\|`not-run`\|`unknown`), `verifications`(`test`\|`parity`), `conformance`(`specification` 부합/불일치 및 `platform`), 그리고 동일 조건·플랫폼의 모순 판정(`conformanceConflicts`)을 단일 상태나 점수로 합치지 않고 구분 제공해야 한다. | [06 문서](../decisions/06-behavior-review-core.md), [07 문서](../decisions/07-core-input-output-and-link-rules.md), [12 문서](../decisions/12-plugins-and-implementation-search.md), [15 문서](../decisions/15-pre-implementation-spec-hardening.md) |
 | `UL-UI-004` | 1 | `SHOULD` | 확정 | 여러 기능에서 공통으로 등장하는 구현(`sharedCodeIds`)은 기본적으로 접힘 대상으로 표기하고, 해당 동작에 특유한 핵심 구현을 먼저 노출하며 필요할 때 펼칠 수 있어야 한다. | [02 원문](../origins/02-prior-art-review.md) 2절, 5절 |
 | `UL-UI-005` | 1 | `MUST` | 확정 | 1차 탐색 계층은 CLI 기반의 프레임워크 비의존 정적 리포트(HTML/Markdown)와 버전 고정 읽기 전용 HTTP JSON API(`/api/v1`)로 UI 클라이언트를 지원하며, A2UI는 2차에서 `ExplorerViewModel`/API 위의 선택적 출력 어댑터로 지원한다. | [13 문서](../decisions/13-explanation-skills-and-explorer-api.md), 4절 |
 | `UL-UI-006` | 1 | `MUST` | 확정 | 정적 리포트는 인용된 구간 스니펫과 주소만 내장해 대용량 원본을 통째로 인라인하지 않으며, HTTP API 서버는 `/api/v1/commits/:commit/evidence/:recordId/slice`로 구간 단위 지연 로딩을 제공해야 한다. | [01 문서](01-system-architecture.md) `UL-ARCH-012`, 4~5절 |

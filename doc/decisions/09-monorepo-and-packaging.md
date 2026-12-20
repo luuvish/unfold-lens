@@ -24,6 +24,7 @@
 ```text
 packages/
 ├─ core/          # @unfold-lens/core
+├─ plugin-sdk/    # @unfold-lens/plugin-sdk ([15 문서](15-pre-implementation-spec-hardening.md)에서 추가)
 ├─ store/         # @unfold-lens/store
 ├─ toolchains/    # @unfold-lens/toolchains
 ├─ runners/       # @unfold-lens/runners
@@ -34,6 +35,8 @@ packages/
 ├─ explorer/      # @unfold-lens/explorer
 └─ cli/           # unfold-lens (CLI 실행 진입 패키지)
 ```
+
+- **빌드 전략 보강 ([15 문서](15-pre-implementation-spec-hardening.md)):** Node.js 24+의 `node_modules/` 내 `.ts` 타입 스트리핑 제한에 대응해 TypeScript Project References(`composite: true`)와 `tsc -b`로 각 패키지의 `dist/*.js`·`dist/*.d.ts`를 생성하고 `package.json#exports`가 `dist/`를 가리키게 한다.
 
 ## 아직 정하지 않은 것
 

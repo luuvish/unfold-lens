@@ -2,7 +2,7 @@
 
 이 디렉터리는 Unfold Lens 프로그램 전체의 **현행 구조·기능·스키마·실행·설명·안전성 공식 명세**를 담는다. 설계가 왜 이렇게 정해졌는지의 이력은 [doc/decisions/](../decisions/)에, 초기 배경은 [doc/origins/](../origins/)에 보존한다.
 
-현재 단계는 **6개 공식 명세 문서(`01`~`06`)와 12개 핵심 설계 결정(`OD-01`~`OD-12`)이 모두 1차 기준선으로 확정된 상태**다. 실제 구현은 별도 단계로 분리해 진행한다.
+현재 단계는 **6개 공식 명세 문서(`01`~`06`), 12개 핵심 설계 결정(`OD-01`~`OD-12`), 구현 전 명세 보강([15 문서](../decisions/15-pre-implementation-spec-hardening.md))이 모두 1차 기준선으로 확정된 상태**다. 실제 구현은 별도 단계로 분리해 진행한다.
 
 ## 1. 명세 구성과 상호 관계
 
@@ -92,7 +92,7 @@ Unfold Lens의 명세 조항은 향후 Unfold Lens 자신이 스스로의 구현
 | ID | 담당 문서 | 결정해야 할 내용 | 상태 |
 | --- | --- | --- | --- |
 | `OD-01` | [01](01-system-architecture.md) | TypeScript 패키지 관리자, 단일 패키지 vs 모노레포 구조, 크로스 플랫폼 배포 방식(npm 패키지 vs 단일 실행 파일) | **확정** ([09 문서](../decisions/09-monorepo-and-packaging.md)) |
-| `OD-02` | [02](02-features-and-cli.md) | CLI 명령 이름 체계(`init`, `doctor`, `collect`, `import`, `annotate`, `review`, `explain`, `diff`, `report`, `serve`)와 사람용/기계용(`--json`) 출력·종료 코드 규약 | **확정** ([10 문서](../decisions/10-cli-and-behavior-identity.md)) |
+| `OD-02` | [02](02-features-and-cli.md) | CLI 명령 이름 체계(`init`, `doctor`, `collect`, `export`, `import`, `annotate`, `review`, `explain`, `diff`, `report`, `serve`)와 사람용/기계용(`--json`) 출력·종료 코드 규약 | **확정** ([10 문서](../decisions/10-cli-and-behavior-identity.md), [15 문서](../decisions/15-pre-implementation-spec-hardening.md)) |
 | `OD-03` | [02](02-features-and-cli.md) | 동작(`Behavior`)의 발견 절차와 결정적/안정적 `behaviorId` 생성 규칙 | **확정** ([10 문서](../decisions/10-cli-and-behavior-identity.md)) |
 | `OD-04` | [03](03-data-and-schema.md) | 스키마 버전(`schemaVersion`) 정책과 `behaviors`, `links`, `specificationSearches`의 `.unfold-lens/` 물리 저장 파일 배치 | **확정** ([11 문서](../decisions/11-schemas-and-review-storage.md)) |
 | `OD-05` | [03](03-data-and-schema.md) | 산출 레코드 `at.environment`와 `.unfold-lens/config/env.json`, `scenarios/<시나리오>/`의 최종 JSON 키 스키마 | **확정** ([11 문서](../decisions/11-schemas-and-review-storage.md)) |
@@ -106,4 +106,4 @@ Unfold Lens의 명세 조항은 향후 Unfold Lens 자신이 스스로의 구현
 
 ## 5. 1차 기준선 완료 상태와 다음 단계
 
-1차 공식 명세 6편(`01`~`06`)과 결정 목록 `OD-01`~`OD-12`가 모두 확정됐다(2026-12-20). 향후 구현은 이 명세를 기준선으로 삼아 모노레포 전환(`01`), 코어 확장(`03`의 `verdict.platform`·`implementationSearches`·`explain-check`), `store`·`runners`·`toolchains`·`adapters`(`04`), `cli`·`explorer` `/api/v1`·`skills/`(`02`, `05`), `incremental`·안전성 수용 테스트(`06`) 순으로 별도 작업에서 진행한다.
+1차 공식 명세 6편(`01`~`06`), 결정 목록 `OD-01`~`OD-12`, 구현 전 명세 보강([15 문서](../decisions/15-pre-implementation-spec-hardening.md))이 모두 확정됐다(2026-12-20). 향후 구현 순서, 단계별 체크리스트, M3 전 사전 PoC 게이트와 완료 기준은 [구현 마일스톤](../milestones/README.md)(M1~M6)에서 관리한다.

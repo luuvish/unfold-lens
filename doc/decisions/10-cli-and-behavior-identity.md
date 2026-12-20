@@ -9,9 +9,9 @@
 
 ## 결정
 
-1. **CLI는 핵심 9개 명령과 누적 등록 명령 `annotate`의 10개 최상위 명령 체계로 구성한다(`OD-02a`).**
-   - 핵심 9개: `init`, `doctor`, `collect`, `import`, `review`, `explain`, `diff`, `report`, `serve`
-   - 등록·보완 명령: `annotate` (하위 명령 `behavior`, `link`, `search`, `verdict`, 일괄 등록용 `--from-file` 포함)
+1. **CLI는 핵심 10개 명령과 누적 등록 명령 `annotate`의 11개 최상위 명령 체계로 구성한다(`OD-02a`, [15 문서](15-pre-implementation-spec-hardening.md)에서 `export` 추가).**
+   - 핵심 10개: `init`, `doctor`, `collect`, `export`, `import`, `review`, `explain`, `diff`, `report`, `serve`
+   - 등록·보완 명령: `annotate` (하위 명령 `behavior`, `link`, `search`, `verdict`, 일괄 등록용 `--from-file` 멱등 처리, `--upsert`/`--replace`/`--remove` 지원)
    - 사람과 에이전트 모두가 JSON을 직접 손으로 편집하다가 스키마·참조 오류를 만드는 대신, `annotate`를 통해 검증을 거쳐 안전하게 동작·연결·탐색 범위를 누적 등록한다.
 2. **CLI 종료 코드는 6단계 체계를 따른다(`OD-02b`).**
    - `0`: 정상 완료(기본 `review`는 `issues`나 `conformance: fail`을 보고한 경우에도 리포팅 성공으로 `0` 반환)

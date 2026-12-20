@@ -5,6 +5,7 @@ Unfold Lens의 문서는 목적에 따라 세 디렉터리로 나눈다.
 | 디렉터리 | 역할 |
 | --- | --- |
 | [spec/](spec/README.md) | **프로그램 공식 명세.** Unfold Lens 전체의 구조, 기능, 스키마, 실행 백엔드, 설명·탐색기, 안전성의 현행 기준선. 항목마다 `UL-*` 식별자를 둔다. |
+| [milestones/](milestones/README.md) | **구현 마일스톤과 진척 관리.** 공식 명세를 구현하기 위한 단계별 계획(M1~M6), 사전 PoC 게이트, 완료 기준과 진행 기록. |
 | [decisions/](decisions/) | **설계 결정과 조사 기록.** 왜 이런 구조를 택했는지 시간순으로 남긴 의사결정 및 도구 조사 이력(구 `doc/design/`). |
 | [origins/](origins/) | **프로젝트 시작 원문.** 프로젝트 이름을 정하기 전에 작성한 초기 동기와 선행 사례 분석. |
 
@@ -17,6 +18,16 @@ Unfold Lens의 문서는 목적에 따라 세 디렉터리로 나눈다.
 4. [수집기, 실행 백엔드와 도구체인 명세](spec/04-collectors-and-runners.md) (`UL-RUN-*`, `UL-TOOL-*`, `UL-COL-*`): `Runner` 계약, `ToolchainProvider`와 도구 격리, 언어 어댑터 공통 인터페이스와 1차 우선 언어 파이프라인.
 5. [설명 생성, 에이전트 스킬과 탐색기 명세](spec/05-explanation-and-explorer.md) (`UL-EXP-*`, `UL-UI-*`): `skills/` 역할 경계, 문장-근거 검증 규칙, 비교표·다이어그램, 정적 리포트와 탐색 화면의 공유 뷰 모델.
 6. [변경 감지, 증분 분석, 안전성과 수용 검증 기준](spec/06-incremental-and-safety.md) (`UL-INC-*`, `UL-SAFE-*`, `UL-ACC-*`): 커밋 간 변경 감지·재사용, 버전 비교, 무결성·시크릿 보호, 자기 검증용 수용 기준.
+
+## 구현 마일스톤 (`milestones/`)
+
+0. [마일스톤 총람과 의존 흐름](milestones/README.md)에서 M1~M6 단계별 순서, 사전 PoC 게이트, 진척 관리 규칙을 확인합니다.
+1. [M1. 모노레포 전환, 코어 완성 및 플러그인 SDK](milestones/M1-monorepo-and-core.md)
+2. [M2. 저장소·무결성 계층과 기본 CLI](milestones/M2-store-and-cli.md)
+3. [M3. 실행 백엔드, 도구체인, 플러그인 로더와 1차 수집기](milestones/M3-runners-toolchains-and-adapters.md)
+4. [M4. 설명 생성기, 탐색 HTTP API, 정적 리포트와 스킬](milestones/M4-explorer-api-and-skills.md)
+5. [M5. 증분 분석, 통합 diff와 자기 적용(Dogfooding)](milestones/M5-incremental-diff-and-dogfooding.md)
+6. [M6. 2차 확장: 원격 실행, A2UI, 추가 언어와 단일 바이너리](milestones/M6-stage2-extensions.md)
 
 ## 설계 결정과 조사 기록 (`decisions/`)
 
@@ -35,6 +46,7 @@ Unfold Lens의 문서는 목적에 따라 세 디렉터리로 나눈다.
 12. [npm 플러그인 로딩, 원격 실행 전송 규약과 구현 탐색 범위 결정](decisions/12-plugins-and-implementation-search.md)에서 1차 npm 동적 `import()` 플러그인 로딩(대상 `node_modules` 자동 로드 차단), 2차 `remote`/`vm` `git bundle`+SSH 중계+`import` 검증 규약, `implementationSearches` 도입을 확인합니다.
 13. [설명 구성, 에이전트 스킬 체계와 CLI·탐색 API 분리 결정](decisions/13-explanation-skills-and-explorer-api.md)에서 하이브리드 설명 파일, 역할별 3종+통합 1종 `skills/`, CLI 코어+읽기 전용 탐색 HTTP API(`/api/v1`) 분리, A2UI 2차 선택 어댑터 결정을 확인합니다.
 14. [증분 승계, 통합 diff 스키마와 Windows 경로 제한 대응 결정](decisions/14-incremental-diff-and-windows-paths.md)에서 미변경 정적 레코드의 명시적 승계·실행 판정 비승계 안전선, `@unfold-lens/incremental` 분리, Windows 260자 경로 3단계 대응, 통합 `DiffResult` 스키마를 확인합니다.
+15. [구현 전 명세 보강](decisions/15-pre-implementation-spec-hardening.md)에서 모노레포 `tsc -b`/`dist/` 빌드, `@unfold-lens/plugin-sdk` 분리, `export` 명령·`ImportManifest`, `Link.id`·`annotate` 갱신·모순 판정(`conflict`), `ComparisonCell.unknown`·바이너리 안전 조회, Python `__pycache__` 차단 결정을 확인합니다.
 
 ## 프로젝트의 시작 (`origins/`)
 

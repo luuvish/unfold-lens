@@ -4,7 +4,7 @@
 | --- | --- |
 | 상태 | 확정 (2026-12-20) |
 | 식별자 접두사 | `UL-FEAT`, `UL-CLI` |
-| 근거 결정 | [00](../decisions/00-analysis-evidence-and-verification.md), [03](../decisions/03-target-constraints.md), [05](../decisions/05-record-format.md), [06](../decisions/06-behavior-review-core.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [09](../decisions/09-monorepo-and-packaging.md), [10](../decisions/10-cli-and-behavior-identity.md) |
+| 근거 결정 | [00](../decisions/00-analysis-evidence-and-verification.md), [03](../decisions/03-target-constraints.md), [05](../decisions/05-record-format.md), [06](../decisions/06-behavior-review-core.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [09](../decisions/09-monorepo-and-packaging.md), [10](../decisions/10-cli-and-behavior-identity.md), [15](../decisions/15-pre-implementation-spec-hardening.md) |
 | 해소된 미결 결정 | `OD-02`, `OD-03` → [10-cli-and-behavior-identity.md](../decisions/10-cli-and-behavior-identity.md) |
 | 현재 구현 상태 | 미구현 — CLI(`packages/cli`)와 범용 워크플로(`packages/app`)는 아직 없고, [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs)만 단일 대상 전용 스크립트로 존재한다. |
 
@@ -37,7 +37,7 @@ Unfold Lens의 사용자는 두 부류이며, CLI는 양쪽을 모두 일급 대
 ```mermaid
 flowchart LR
   S1["1. 준비·진단\n(init / doctor)"]
-  S2["2. 수집·반입\n(collect / import)"]
+  S2["2. 수집·반출·반입\n(collect / export / import)"]
   S3["3. 동작·연결·범위 등록\n(annotate)"]
   S4["4. 완결성 검토\n(review)"]
   S5["5. 설명 생성·검증\n(explain)"]
@@ -64,7 +64,7 @@ flowchart LR
 
 #### 시나리오 C: CI 아티팩트 반입(`import`)과 크로스 플랫폼 비교
 1. macOS 호스트에서 `unfold-lens collect --profile darwin-arm64`로 로컬 실행 결과를 수집한다(`verdict.platform = "darwin-arm64"`).
-2. Linux·Windows CI에서 동일 커밋으로 수집한 실행 산출물·레코드 번들을 가져와 `unfold-lens import <경로>`로 검증·등록한다(`verdict.platform = "linux-amd64"`, `"windows-amd64"`).
+2. Linux·Windows CI에서 동일 커밋으로 수집한 뒤 `unfold-lens export --out <번들>`로 `manifest.json` 포함 반출 번들을 만들고, 로컬에서 `unfold-lens import <경로>`로 검증·등록한다(`verdict.platform = "linux-amd64"`, `"windows-amd64"`).
 3. `unfold-lens review`로 각 플랫폼의 판정이 보존된 결과를 확인하고, `unfold-lens diff --platforms darwin-arm64,windows-amd64`로 플랫폼 간 결과 차이를 대조한다.
 
 ### 사람 워크플로 vs 에이전트 워크플로
@@ -89,7 +89,7 @@ flowchart LR
 
 - **수집·실행 명령(`collect`)**: 대상이 git 저장소여야 하며, 작업 트리가 지정된 `HEAD` 커밋과 일치하고 커밋되지 않은 변경(미추적 파일 포함)이 없어야 한다([03 문서](../decisions/03-target-constraints.md) 결정 8~9).
 - **초기화·반입·등록 명령(`init`, `import`, `annotate`)**: 대상이 git 저장소이고 대상 커밋 객체가 존재해야 하며, `.unfold-lens/` 아래만 쓴다.
-- **읽기 전용 명령(`doctor`, `review`, `explain --validate`, `diff`, `report`, `serve`)**: `.unfold-lens/`의 저장된 레코드와 `git show <commit>:<path>`를 읽으므로, 이미 수집된 과거 커밋은 작업 트리에 미커밋 변경이 있더라도 안전하게 조회·검토할 수 있다.
+- **읽기 전용 명령(`doctor`, `export`, `review`, `explain --validate`, `diff`, `report`, `serve`)**: `.unfold-lens/`의 저장된 레코드와 `git show <commit>:<path>`를 읽으므로, 이미 수집된 과거 커밋은 작업 트리에 미커밋 변경이 있더라도 안전하게 조회·반출·검토할 수 있다.
 
 ### 종료 코드 체계
 
@@ -102,15 +102,16 @@ flowchart LR
 | `4` | **검토·설명 정합성 게이트 실패** | `--strict` 모드 `review`의 `issues`/`conformance: fail`, `explain --validate` 위반 |
 | `5` | **환경·도구 부재** | `ToolUnavailableError` / `EnvironmentError` (요청 수준을 대체 불가능하게 충족 실패) |
 
-### 10개 최상위 하위 명령 명세
+### 11개 최상위 하위 명령 명세
 
 | 명령 | 성격 | 목적 | 주요 옵션 | 주요 출력 |
 | --- | --- | --- | --- | --- |
 | `unfold-lens init` | 쓰기(`.unfold-lens/`) | `.unfold-lens/` 디렉터리와 `.gitignore`(`*`) 초기화 | `--force-config` | 초기화된 경로 및 감지된 프로젝트 진입점 요약 |
-| `unfold-lens doctor` | 읽기 | git 상태, 감지된 언어·선언 파일, 사용 가능한 Runner·Provider·전역 도구 캐시 점검 | `--profile` | 점검 항목별 상태(`ok`/`warn`/`unavailable`) 표 또는 JSON |
+| `unfold-lens doctor` | 읽기 | git 상태, 감지된 언어·선언 파일, 사용 가능한 Runner·Provider·전역 도구 캐시·Windows LongPaths 점검 | `--profile` | 점검 항목별 상태(`ok`/`warn`/`unavailable`) 표 또는 JSON |
 | `unfold-lens collect` | 실행·쓰기(락 필수) | 대상 커밋에서 정적 색인·동작 후보·빌드·시나리오 실행·관찰·증명·판정 레코드 수집 | `--level L1\|L3\|L4`, `--scenario <name>`, `--profile`, `--adapter <name>`, `--timeout` | 생성된 레코드 ID 목록, 실행 환경 요약, 강등·한계(`limits`) |
-| `unfold-lens import` | 쓰기(락 필수) | 외부 수집 번들(레코드·`runs/` 산출물)의 커밋·`recordId`·파일 무결성 검증 후 등록 | `<bundle-path>`, `--dry-run` | 검증·등록된 레코드 수 및 거부 사유 |
-| `unfold-lens annotate` | 쓰기(`.unfold-lens/`, 락 필수) | 동작(`behavior`), 연결(`link`), 명세·구현 탐색 범위(`search`), 수동 판정(`verdict`)을 스키마·참조 검증과 함께 누적 등록 | 하위 명령: `behavior`, `link`, `search` (`--kind spec\|impl`), `verdict` (`--from-file <json>` 일괄 지원) | 등록된 항목 ID 및 참조 검증 결과 |
+| `unfold-lens export` | 읽기 + 외부 출력 | 지정 커밋의 `records/`·`runs/`를 `manifest.json`(`ImportManifest`, 파일 SHA-256 포함)과 함께 반출 번들로 생성(비밀 패턴 경고 포함) | `--out <dir\|archive>`, `--platform <p>`, `--scenario <name>` | 생성된 번들 경로, 포함된 레코드·산출물 수, 비밀 탐지 경고 |
+| `unfold-lens import` | 쓰기(락 필수) | 외부 수집 번들(`manifest.json`, 레코드·`runs/` 산출물)의 커밋·`recordId`·SHA-256·경로 무결성 검증 후 등록 | `<bundle-path>`, `--dry-run` | 검증·등록된 레코드 수 및 거부 사유 |
+| `unfold-lens annotate` | 쓰기(`.unfold-lens/`, 락 필수) | 동작(`behavior`), 연결(`link`), 명세·구현 탐색 범위(`search`), 수동 판정(`verdict`)을 스키마·참조 검증과 함께 누적 등록·갱신·철회 | 하위 명령: `behavior`, `link`, `search` (`--kind spec\|impl`), `verdict`; `--upsert`/`--replace`, `--remove <id>`, `--from-file <json>`(멱등) | 등록·갱신·철회된 항목 ID 및 참조 검증 결과 |
 | `unfold-lens review` | 읽기 | 저장된 레코드·동작·연결·탐색 범위를 `@unfold-lens/core`로 계산 | `--behavior <id>`, `--spec <docId>`, `--status <filter>`, `--strict` | `ReviewOutput` (동작별 상태, `conformance`, `bySpecification`, `issues`) |
 | `unfold-lens explain` | 읽기/쓰기(`.unfold-lens/`) | 설명 JSON의 문장-근거-`basis`-`commit` 기계 검증 및 초안 스캐폴딩 | `--validate`, `--name <slug>`, `--scaffold`, `--behavior <id>` | 검증 결과(`ExplanationViolation[]`) 또는 생성된 스캐폴드 경로 |
 | `unfold-lens diff` | 읽기 | 두 커밋 또는 두 플랫폼 간 동작·판정·관찰 차이 비교 | `--base <commit>`, `--head <commit>`, `--platforms <a,b>` | 변화된 동작·판정·노후화 연결 요약 |
@@ -121,7 +122,7 @@ flowchart LR
 
 | ID | 판본 | 수준 | 상태 | 요구사항 | 근거 |
 | --- | --- | --- | --- | --- | --- |
-| `UL-CLI-001` | 1 | `MUST` | 확정 | CLI는 `init`, `doctor`, `collect`, `import`, `annotate`(`behavior`/`link`/`search`/`verdict`), `review`, `explain`, `diff`, `report`, `serve`의 10개 최상위 명령 체계를 제공해야 한다. | [10 문서](../decisions/10-cli-and-behavior-identity.md) |
+| `UL-CLI-001` | 2 | `MUST` | 확정 | CLI는 `init`, `doctor`, `collect`, `export`, `import`, `annotate`(`behavior`/`link`/`search`/`verdict`), `review`, `explain`, `diff`, `report`, `serve`의 11개 최상위 명령 체계를 제공해야 한다. | [10 문서](../decisions/10-cli-and-behavior-identity.md), [15 문서](../decisions/15-pre-implementation-spec-hardening.md) |
 | `UL-CLI-002` | 1 | `MUST` | 확정 | 모든 명령은 `--json` 기계 판독 출력을 지원하고, 4절의 6단계 종료 코드 체계(`0` 정상, `1` 일반 오류, `2` 무결성 위반, `3` 스키마 오류, `4` 게이트 실패, `5` 환경·도구 부재)를 따라야 한다. | [10 문서](../decisions/10-cli-and-behavior-identity.md) |
 | `UL-CLI-003` | 1 | `MUST` | 확정 | 대상 경로가 git 저장소가 아니거나 커밋되지 않은 변경(미추적 파일 포함)이 존재하면 `collect` 실행을 거부하고 원인 목록을 보고해야 한다. | [03 문서](../decisions/03-target-constraints.md) 결정 8~9 |
 | `UL-CLI-004` | 1 | `MUST` | 확정 | 실행 뒤 `.unfold-lens/`와 예외 목록 밖의 파일 변경이 감지되면 해당 실행을 무효화하고, 변경된 파일을 자동 되돌리지 않은 채 중단하고 변경 목록을 보고해야 한다. | [03 문서](../decisions/03-target-constraints.md) 결정 10~11 |
@@ -129,6 +130,7 @@ flowchart LR
 | `UL-CLI-006` | 1 | `MUST` | 확정 | `--json` 모드가 켜졌을 때 `stdout`에는 단일 유효 JSON 문서만 출력하고, 진행 로그·경고·오류 메시지는 모두 `stderr`로 분리해야 한다. | [10 문서](../decisions/10-cli-and-behavior-identity.md) |
 | `UL-CLI-007` | 1 | `MUST` | 확정 | 읽기 전용 명령(`doctor`, `review`, `explain --validate`, `diff`, `report`, `serve`)은 이미 수집된 과거 커밋을 `git show <commit>:<path>`와 `.unfold-lens/`에서 조회하므로, 현재 작업 트리의 미커밋 변경 때문에 실패하지 않아야 한다. | [03 문서](../decisions/03-target-constraints.md), [10 문서](../decisions/10-cli-and-behavior-identity.md) |
 | `UL-CLI-008` | 1 | `SHOULD` | 확정 | `review`는 기본적으로 `issues`나 `conformance: fail`을 발견하더라도 검토 결과 보고 완료(종료 코드 `0`)로 끝나고, `--strict` 옵션이 주어진 경우에만 종료 코드 `4`로 실패해야 한다. | [10 문서](../decisions/10-cli-and-behavior-identity.md) |
+| `UL-CLI-009` | 1 | `MUST` | 확정 | `annotate`는 기본 중복 ID를 거부하되 `--upsert`/`--replace`로 `inferred` → `confirmed` 승격·보완을, `--remove <id>`로 잘못된 연결 철회를 지원해야 하며(`reviews/`만 갱신, 불변 `records/` 비수정), `--from-file` 일괄 등록은 동일 내용 재실행 시 멱등하게 동작해야 한다. | [15 문서](../decisions/15-pre-implementation-spec-hardening.md) |
 
 ## 6. 현재 구현 상태 추적
 
@@ -136,4 +138,4 @@ flowchart LR
 | --- | --- | --- |
 | `UL-FEAT-002`, `005` | 부분 구현 | 코어 계산 로직만 [src/review-core.ts](../../src/review-core.ts)에 구현됨. CLI·시나리오 비교·역추적 UI는 미구현. |
 | `UL-FEAT-001`, `003`, `004`, `006` ~ `010` | 미구현 | 범용 워크플로(`packages/app`) 및 수집기 미구현. |
-| `UL-CLI-001` ~ `008` | 미구현 | `packages/cli` 미구현. 사전·사후 `git status` 검사 패턴만 [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs#L16-L23)에 단일 대상용으로 시연됨. |
+| `UL-CLI-001` ~ `009` | 미구현 | `packages/cli` 미구현. 사전·사후 `git status` 검사 패턴만 [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs#L16-L23)에 단일 대상용으로 시연됨. |

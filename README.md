@@ -10,7 +10,7 @@
 
 - **실제 예제:** [elk-rs v0.12.7 Layered 모델 세 개](examples/elk-rs-layered/README.md)를 맥에서 대상 커밋으로 빌드해 실행했다. [수집 스크립트](examples/elk-rs-layered/collect.mjs)가 실행 결과에서 [레코드](doc/decisions/05-record-format.md)를 만들고, 동작과 근거의 연결은 손으로 적었다. 세 모델 모두 Rust 원본 테스트가 통과했고 N-API 출력이 Java 기대 JSON과 일치했다. Java 자체는 재실행하지 않았다.
 - **확인한 경계:** 코어는 기준값 일치와 명세 부합을 구분한다. 세 모델에서 명세 상태가 각각 연결됨, 연결 미확인, 선언한 범위에서 찾지 못함으로 나왔다. 명세 부합 판정은 아래쪽 간선 모델의 입력 하나에서만 나왔다. 구현 연결은 세 모델 모두 확인하지 못했다.
-- **현재 진행:** [프로그램 공식 명세](doc/spec/README.md) 6편(`01`~`06`)과 설계 결정 기록([doc/decisions/](doc/decisions/) `00`~`14`)의 1차 기준선을 확정했다. 멀티 패키지 모노레포 전환, 범용 수집기, CLI, 탐색 HTTP API는 아직 구현하지 않았다.
+- **현재 진행:** [프로그램 공식 명세](doc/spec/README.md) 6편(`01`~`06`), 설계 결정 기록([doc/decisions/](doc/decisions/) `00`~`15`), [구현 마일스톤](doc/milestones/README.md)(M1~M6)의 1차 기준선을 확정했다. 멀티 패키지 모노레포 전환, 범용 수집기, CLI, 탐색 HTTP API는 아직 구현하지 않았다.
 
 테스트는 설치 없이 Node.js 24에서 실행한다. 저장된 실행 기록을 코어에 다시 넣을 뿐이고 Rust를 다시 실행하지 않는다.
 
@@ -31,6 +31,7 @@ npm run typecheck
 | --- | --- |
 | [doc/](doc/README.md) | 문서 목차와 읽는 순서 |
 | [doc/spec/](doc/spec/README.md) | 프로그램 전체 구조·기능·스키마 공식 명세 |
+| [doc/milestones/](doc/milestones/README.md) | 단계별 구현 마일스톤(M1~M6)과 진척 관리 |
 | [doc/decisions/](doc/decisions/) | 시간순 설계 결정과 도구 조사 기록 |
 | [doc/origins/](doc/origins/) | 시작 동기와 선행 사례를 담은 원문 |
 | [src/](src/) | TypeScript 소스 |

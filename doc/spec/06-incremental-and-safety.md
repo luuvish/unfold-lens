@@ -4,7 +4,7 @@
 | --- | --- |
 | 상태 | 확정 (2026-12-20) |
 | 식별자 접두사 | `UL-INC`, `UL-SAFE`, `UL-ACC` |
-| 근거 결정 | [02](../decisions/02-evidence-source-formats.md), [03](../decisions/03-target-constraints.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [13](../decisions/13-explanation-skills-and-explorer-api.md), [14](../decisions/14-incremental-diff-and-windows-paths.md) |
+| 근거 결정 | [02](../decisions/02-evidence-source-formats.md), [03](../decisions/03-target-constraints.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [13](../decisions/13-explanation-skills-and-explorer-api.md), [14](../decisions/14-incremental-diff-and-windows-paths.md), [15](../decisions/15-pre-implementation-spec-hardening.md) |
 | 해소된 미결 결정 | `OD-11`, `OD-12` → [14-incremental-diff-and-windows-paths.md](../decisions/14-incremental-diff-and-windows-paths.md) |
 | 현재 구현 상태 | 부분 구현 — 코어 수용 기준 중 판본 1 합성 입력 테스트([tests/review-core.test.mjs](../../tests/review-core.test.mjs), [tests/record.test.mjs](../../tests/record.test.mjs))와 `elk-rs` 재생 테스트([examples/elk-rs-layered/review.test.mjs](../../examples/elk-rs-layered/review.test.mjs))만 구현·통과 상태이며, 증분 변경 감지, `diff`, 시크릿 필터, 크로스 OS CI, 자기 적용 검증은 미구현. |
 
@@ -142,7 +142,7 @@ interface PlatformDiffResult {
 
 | ID | 판본 | 수준 | 상태 | 요구사항 | 근거 |
 | --- | --- | --- | --- | --- | --- |
-| `UL-ACC-001` | 2 | `MUST` | 확정 | 검토 코어는 ① 탐색 미완료(`unknown`) vs 범위 내 미발견(`not-found-in-scope`, 명세·구현 양쪽) ② 테스트 통과/기준값 일치(`test`/`parity`) vs 명세 부합(`specification`, `platform` 보존) ③ 추론 연결(`inferred`) vs 확인 연결(`confirmed`) ④ 검증 정의의 실행(`executed`) vs 미실행(`not-run`) vs 미확인(`unknown`)을 구분하고, 정방향·역방향 탐색이 동일 연결·동일 커밋 원본을 참조해야 한다. | [07 문서](../decisions/07-core-input-output-and-link-rules.md), [08 문서](../decisions/08-execution-environments-and-runners.md), [12 문서](../decisions/12-plugins-and-implementation-search.md) |
+| `UL-ACC-001` | 3 | `MUST` | 확정 | 검토 코어는 ① 탐색 미완료(`unknown`) vs 범위 내 미발견(`not-found-in-scope`, 명세·구현 양쪽) ② 테스트 통과/기준값 일치(`test`/`parity`) vs 명세 부합(`specification`, `platform` 보존 및 모순 판정 `conformanceConflicts` 명시) ③ 추론 연결(`inferred`) vs 확인 연결(`confirmed`) ④ 검증 정의의 실행(`executed`) vs 미실행(`not-run`) vs 미확인(`unknown`)을 구분하고, 정방향·역방향 탐색이 동일 연결·동일 커밋 원본을 참조해야 한다. | [07 문서](../decisions/07-core-input-output-and-link-rules.md), [08 문서](../decisions/08-execution-environments-and-runners.md), [12 문서](../decisions/12-plugins-and-implementation-search.md), [15 문서](../decisions/15-pre-implementation-spec-hardening.md) |
 | `UL-ACC-002` | 1 | `MUST` | 확정 | macOS, Linux, Windows의 `amd64`/`arm64` 호스트에서 동일한 대상 커밋·동일 입력에 대해 `recordId()`와 `reviewBehaviors()` 결과가 바이트 수준으로 일치해야 하며, 전체 자동 테스트와 TypeScript 타입 검사가 통과해야 한다. | [08 문서](../decisions/08-execution-environments-and-runners.md) |
 | `UL-ACC-003` | 1 | `SHOULD` | 확정 | **자기 적용(Dogfooding):** Unfold Lens 자체 저장소를 대상으로 `doc/spec/`의 `UL-*` 명세 조항, `packages/` 구현, 테스트 검증을 연결해 완결성 검토를 수행하고 누락·미확인을 드러낼 수 있어야 한다. | [06 문서](../decisions/06-behavior-review-core.md) |
 | `UL-ACC-004` | 1 | `MUST` | 확정 | 대상 무결성·안전성 자동 회귀 테스트에서 ① 대상 추적 파일을 수정하는 테스트 실행 시 `IntegrityError`(종료 코드 `2`)·무효화·미복원 ② 예외 목록의 기존 파일 비삭제 ③ 시크릿 환경 변수 미기록 ④ 대상 `node_modules` 플러그인 로드 차단이 모두 통과해야 한다. | 4절 |
@@ -153,9 +153,9 @@ interface PlatformDiffResult {
 | 명세 영역 | 단위 테스트 | 통합 테스트 | 크로스 OS CI (macOS/Linux/Win) | 실대상 회귀·자기 적용 |
 | --- | --- | --- | --- | --- |
 | `UL-ARCH` ([01](01-system-architecture.md)) | 패키지 의존성 행렬 정적 검사 | 락 직렬화·스트리밍·오류 계층 전파 | 6개 호스트 중 가용 매트릭스 빌드·타입·테스트 | 모노레포 자체 구조 검증 |
-| `UL-FEAT`, `UL-CLI` ([02](02-features-and-cli.md)) | 플래그 파싱·`behaviorId` 슬러그·종료 코드 매핑 | 10개 CLI 명령 입출력·`--json` 스트림 분리 | POSIX/Windows 경로·종료 코드 일치 | `elk-rs` 및 Unfold Lens 자체 워크플로 |
-| `UL-DATA` ([03](03-data-and-schema.md)) | `recordId`, `reviewBehaviors`, `explain-check`, 스키마 검사 | `.unfold-lens/` 저장·로드·`CorruptionError` | POSIX 정규화·`recordId` 바이트 일치 | 저장된 `elk-rs` 재생 테스트 |
-| `UL-RUN`, `UL-TOOL`, `UL-COL` ([04](04-collectors-and-runners.md)) | 어댑터 파서(SCIP/LCOV/JUnit/AppMap/DAP), 플러그인 API 버전 검사 | `local`/`import`/`container` 실행·`uv`/`mise` 격리·실제 마운트 테스트 | 컨테이너 `:ro`+`:rw`, Windows `mise`/`uv` 실검증 | Rust(`elk-rs`), Lean, TS, Python 소규모 표본 저장소 |
+| `UL-FEAT`, `UL-CLI` ([02](02-features-and-cli.md)) | 플래그 파싱·`behaviorId`/`Link.id` 슬러그·종료 코드 매핑 | 11개 CLI 명령(`export`↔`import` 왕복, `annotate` 멱등성/승격/철회)·`--json` 스트림 분리 | POSIX/Windows 경로·종료 코드 일치 | `elk-rs` 및 Unfold Lens 자체 워크플로 |
+| `UL-DATA` ([03](03-data-and-schema.md)) | `recordId`, `reviewBehaviors`(`conformanceConflicts`), `explain-check`(`ComparisonCell.unknown`), `ImportManifest` | `.unfold-lens/` 저장·로드·`CorruptionError`·바이너리 안전 조회 | POSIX 정규화·`recordId` 바이트 일치 | 저장된 `elk-rs` 재생 테스트 |
+| `UL-RUN`, `UL-TOOL`, `UL-COL` ([04](04-collectors-and-runners.md)) | 어댑터 파서(SCIP/LCOV/JUnit/AppMap/DAP), `@unfold-lens/plugin-sdk` 버전 검사 | `local`/`import`/`container` 실행·`uv`(`PYTHONDONTWRITEBYTECODE=1`)/`mise` 격리·실제 마운트 PoC | 컨테이너 `:ro`+`:rw`, Windows `mise`/`uv` 실검증 | Rust(`elk-rs`), Lean, TS, Python 소규모 표본 저장소 |
 | `UL-EXP`, `UL-UI` ([05](05-explanation-and-explorer.md)) | `buildViewModel`, HTML/MD 스냅샷 | `serve` `/api/v1` 읽기 전용 계약·지연 슬라이스 | 정적 HTML 오프라인 열기 | [02 원문](../origins/02-prior-art-review.md) 3대 품질 지표 실험 |
 | `UL-INC`, `UL-SAFE`, `UL-ACC` ([06](06-incremental-and-safety.md)) | 노후화 상태 분류, 시크릿 키 필터, `DiffResult` | 고의 파일 변조 `IntegrityError`, 미변경 승계·비승계 테스트 | Windows 긴 경로(`MAX_PATH`)·컨테이너 UID/GID 검증 | Unfold Lens 자체 `UL-*` 자기 적용(Dogfooding) |
 
@@ -163,6 +163,6 @@ interface PlatformDiffResult {
 
 | ID | 구현 상태 | 현재 코드 및 근거 |
 | --- | --- | --- |
-| `UL-ACC-001` | 부분 구현 | 판본 1 항목이 [tests/review-core.test.mjs](../../tests/review-core.test.mjs)와 [examples/elk-rs-layered/review.test.mjs](../../examples/elk-rs-layered/review.test.mjs)에서 통과(10/10). 판본 2의 `implementationSearches`와 `verdict.platform`은 미구현. |
+| `UL-ACC-001` | 부분 구현 | 판본 1 항목이 [tests/review-core.test.mjs](../../tests/review-core.test.mjs)와 [examples/elk-rs-layered/review.test.mjs](../../examples/elk-rs-layered/review.test.mjs)에서 통과(10/10). 판본 2~3의 `implementationSearches`, `verdict.platform`, `conformanceConflicts`는 미구현. |
 | `UL-INC-001` ~ `005` | 미구현 | `@unfold-lens/incremental`과 `diff` 명령은 아직 없다. |
 | `UL-SAFE-001` ~ `005`, `UL-ACC-002` ~ `005` | 미구현 | 전후 `git status` 검사 시연만 [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs)에 존재하며, 범용 안전성·시크릿·크로스 OS CI·자기 적용 테스트는 구현 전이다. |

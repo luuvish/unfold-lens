@@ -28,3 +28,4 @@
 
 - [03-target-constraints.md](03-target-constraints.md): `.unfold-lens/` 배치에 `reviews/<커밋>/` 디렉터리를 추가했다.
 - [05-record-format.md](05-record-format.md): 설명 파일의 `basis` 표에 `verdict`를 추가하고, `schemaVersion`·`comparisons`·`diagrams`와 `at.environment` 확정을 연결했다.
+- [15-pre-implementation-spec-hardening.md](15-pre-implementation-spec-hardening.md): `ImportManifest`, `Link.id`, `conformanceConflicts`, `ComparisonCell.unknown`, 바이너리 안전 조회를 추가 보강했다.
