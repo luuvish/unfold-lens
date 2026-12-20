@@ -1,43 +1,51 @@
 # Unfold Lens
 
-**소프트웨어가 어떻게 동작하는지 설명하고, 각 설명에서 검증 기록·구현 코드·명세 원문까지 따라갈 수 있게 하는 탐색기입니다.**
+**개발자가 기획과 명세에서 출발해 프로그램 구조, 개발 진행 상황, 검증 범위와 성능 목표 달성 여부를 근거와 함께 파악하도록 돕습니다.**
 
-예를 들어 “왜 이 요청에서만 404가 반환됐을까?”라는 질문에서 시작합니다. 두 요청의 조건과 결과를 표로 비교하고, 흐름도에서 결과가 갈린 지점을 찾습니다. 그 지점에서 실제로 기록된 값, 값을 결정한 코드, 기대 동작을 정한 문서를 확인하는 것이 목표입니다.
+예를 들어 출고 프로그램을 인수한 개발자가 “재고가 부족할 때 출고를 막는 규칙을 바꾸려면 무엇을 함께 살펴봐야 할까?”라고 묻습니다. 먼저 주문과 재고를 담당하는 부분이 어떻게 협력하는지 살펴봅니다. 그다음 해당 규칙을 적은 문장, 출고를 막는 코드, 재고가 부족한 상황을 재현하는 시험을 나란히 봅니다. 시험을 실제로 수행했는지, 재고와 요청량이 정확히 일치하는 경우도 확인했는지 구분합니다.
 
-## 현재 단계
+[프로그램 분석의 필수 개념](doc/spec/analysis-data.md) · [분석 데이터 명세](doc/spec/analysis-records.md) · [개발 진행과 검증 커버리지](doc/spec/development-status.md) · [출고 사례](doc/spec/walkthrough.md) · [전체 문서](doc/README.md)
 
-[프로그램 공식 명세](doc/spec/README.md) 6편(`01`~`06`), 설계 결정 기록([doc/decisions/](doc/decisions/) `00`~`15`), [구현 마일스톤](doc/milestones/README.md)(M1~M6)의 기준선에 따라 **1차 범위(M1~M5)의 11개 패키지 전체와 `skills/` 에이전트 스킬 4종**을 구현하고 macOS arm64에서 빌드·정적 의존성 검사·109개 자동 테스트 및 자체 저장소 L1 스모크 실행을 검증했다.
+## 새 설계에서 프로그램을 이해하는 단위
 
-- **구현 완료 (M1~M5 1차 구현):** `npm` workspaces 기반 11개 패키지([packages/](packages/): `@unfold-lens/core`, `plugin-sdk`, `store`, `toolchains`, `runners`, `adapters`, `explainer`, `incremental`, `app`, `explorer`, `unfold-lens` CLI), 정적 의존성 허용 행렬 검사([scripts/check-deps.mjs](scripts/check-deps.mjs)), CLI 전용 에이전트 스킬 4종([skills/](skills/))을 구현했다.
-- **실제 예제:** [elk-rs v0.12.7 Layered 모델 세 개](examples/elk-rs-layered/README.md)를 맥에서 대상 커밋으로 빌드해 실행했다. [수집 스크립트](examples/elk-rs-layered/collect.mjs)가 실행 결과에서 [레코드](doc/decisions/05-record-format.md)를 만들고, 동작과 근거의 연결은 손으로 적었다. 세 모델 모두 Rust 원본 테스트가 통과했고 N-API 출력이 Java 기대 JSON과 일치했다. Java 자체는 재실행하지 않았다.
-- **확인한 경계:** 코어는 기준값 일치와 명세 부합을 구분한다. 세 모델에서 명세 상태가 각각 연결됨, 연결 미확인, 선언한 범위에서 찾지 못함으로 나왔다. 명세 부합 판정은 아래쪽 간선 모델의 입력 하나에서만 나왔다. 구현 연결은 세 모델 모두 확인하지 못했다.
-- **미확인·잔여 범위:** 실제 Docker/Podman 데몬 `:ro`+`:rw` 마운트(M3 PoC-1), 온라인 PyPI `debugpy`/`coverage`·`elk-rs` 실저장소 `collect` 재현, Linux·Windows CI 매트릭스(`UL-ACC-002`), `doc/spec/` `UL-*` 102개 전체 수동 자기 적용 연결 리포트, 그리고 2차 확장(M6: `remote`/`vm` Runner, A2UI 어댑터, 6~22순위 언어, Node SEA 단일 바이너리)은 남아 있다.
+분석기는 문서마다 **정의·규약·요구사항·제약**을 찾습니다. 구현에서는 **구성 요소·인터페이스·기능·동작·알고리즘·제약 처리**를 살피고, 검증에서는 **검사·시험·증명·감사**가 무엇을 확인하는지 구분합니다.
 
-빌드, 타입 검사, 정적 의존성 행렬 검사, 테스트와 CLI 실행은 Node.js 24 이상과 `npm` 워크스페이스에서 수행한다(`npm test`에는 `127.0.0.1` 루프백 HTTP 서버 테스트가 포함된다).
+예를 들어 재고 모듈은 **구성 요소**, 주문 모듈이 호출하는 `getAvailableStock`은 **인터페이스**, 가용 재고 조회는 **기능**입니다. 각 항목에는 ID를 부여하고, 함께 살펴볼 항목을 그룹으로 묶습니다. 두 항목이 같은 그룹에 속하더라도 어떤 관계인지 원본에서 따로 확인합니다.
+
+**출고를 거절한 시험이 통과해도 출고 기록을 추가하지 않았는지는 따로 확인해야 합니다.** 두 성질에 각각 무엇을 검증해야 하는지, 어떤 절차가 있는지, 어느 판본에서 무엇을 관찰했는지 기록합니다.
+
+개발 진행을 설명할 때는 **계획 항목·설계 결정·인수 기준**으로 만들기로 한 내용을 정리하고, **개발 상태·검증 단계·커버리지 지표**로 확인한 범위와 남은 일을 보여줍니다. [가상 출고 사례](doc/spec/walkthrough.md#6-계획과-대조한-개발-현황)에서 시험 두 건을 모두 통과해도 작업 두 건 중 하나만 완료를 확인할 수 있는 이유를 살펴볼 수 있습니다.
+
+**성능**은 요구조건과 측정 계획, 실제 부하와 측정값을 연결해 판단합니다. [출고 응답 시간 사례](doc/spec/performance.md)에서는 같은 측정값이 허용 시간과 이전 판본 대비 증가율 기준에서 서로 다른 판정을 받습니다.
+
+## Unfold Lens의 세 부분
+
+| 부분 | 맡는 일 | 사용하는 수단과 자료 |
+| --- | --- | --- |
+| [프로그램 분석기](doc/spec/analyzer.md) | 소스가 주어진 프로그램의 구성과 명세·구현·검증 사이의 관계를 조사하고 근거와 함께 저장합니다. | 분석 스킬, 분석 도구, 분석 데이터 |
+| [프로그램 현황판](doc/spec/dashboard.md) | 같은 분석 결과를 질문에 맞게 설명하고 원본까지 따라갈 수 있게 합니다. | 설명 스킬, CLI, API, 웹 서버, 그래프, 테이블 뷰 |
+| [사용자 도구](doc/spec/user-tools.md) | 사용자가 분석을 요청하고, 저장된 결과를 열고, 필요한 내용을 질문하는 방법을 제공합니다. | Unfold Lens가 제공하는 CLI, 웹 서버, 스킬 |
+
+분석기는 **무엇을 알아냈는지** 기록합니다. 현황판은 **그 내용이 어떤 의미인지** 설명합니다. 사용자 도구는 **사람이 이 둘을 어떻게 이용하는지** 정합니다. 같은 CLI에서 분석을 요청할 수도 있고, 이미 분석한 내용을 표로 볼 수도 있습니다.
+
+## 지금 진행하는 일
+
+[전체 구조](doc/spec/README.md)와 분석 데이터 명세를 기준으로 **[재작성 구현 계획](doc/milestones/reconstruction.md)**을 세웠습니다. 새 설계의 구현은 아직 시작하지 않았습니다.
+
+첫 목표는 동작을 미리 등록하지 않은 출고 프로그램을 분석하고, 새 CLI 프로세스에서 거절 조건과 검증이 남은 부분을 근거까지 다시 찾아보는 것입니다. [인수 시험과 전환 계획](doc/milestones/reconstruction-checks.md)에서 첫 작업과 단계별 기대 결과, 기존 자료를 보존하며 전환하는 방법을 확인할 수 있습니다.
+
+## 현재 코드를 실행하려면
+
+현재 [소스](packages/)와 [스킬](skills/)은 [1차 구현](doc/milestones/README.md)에 해당합니다. 동작별로 근거를 연결하고 CLI, HTML·Markdown 리포트, 읽기 전용 HTTP API로 살펴볼 수 있습니다. [저장된 elk-rs 예제](examples/elk-rs-layered/README.md)에서 실제 관찰과 명세 부합 판정의 차이를 확인할 수 있습니다.
+
+Node.js 24 이상과 npm workspaces를 사용합니다. `npm test`에는 `127.0.0.1`에서 임시 HTTP 서버를 여는 테스트가 포함됩니다.
 
 ```sh
 npm ci
 npm run build
 npm run typecheck
 npm run check:deps
+npm run check:docs
 npm test
 node packages/cli/dist/bin.js --help
 ```
-
-## 프로젝트 구성
-
-| 경로 | 용도 |
-| --- | --- |
-| [doc/](doc/README.md) | 문서 목차와 읽는 순서 |
-| [doc/spec/](doc/spec/README.md) | 프로그램 전체 구조·기능·스키마 공식 명세 |
-| [doc/milestones/](doc/milestones/README.md) | 단계별 구현 마일스톤(M1~M6)과 진척 관리 |
-| [doc/decisions/](doc/decisions/) | 시간순 설계 결정과 도구 조사 기록 |
-| [doc/origins/](doc/origins/) | 시작 동기와 선행 사례를 담은 원문 |
-| [packages/](packages/) | `npm` workspaces 기반 TypeScript 멀티 패키지 모노레포 (1차 11개 패키지 구현) |
-| [scripts/](scripts/) | 정적 의존성 허용 행렬 검사(`check-deps.mjs`) 등 빌드·검증 스크립트 |
-| [skills/](skills/) | 분석 결과를 검토·설명·비교하는 에이전트 스킬 4종 |
-| [examples/](examples/) | 기능별 입력 자료와 설명 예시 |
-| [tests/](tests/) | 코어·저장소·실행 계층·탐색기·증분 분석·CLI 종단 간 검증 테스트 |
-| [AGENTS.md](AGENTS.md) | 이 저장소에서 작업하는 에이전트용 지침 |
-
-처음 읽는다면 [프로젝트 시작 동기](doc/origins/01-project-motivation.md)와 [실제 실행 기록을 비교한 선행 사례 분석](doc/origins/02-prior-art-review.md)부터 살펴보세요.
