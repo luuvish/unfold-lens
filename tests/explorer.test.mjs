@@ -948,3 +948,64 @@ test('startExplorerServer: 127.0.0.1 임시 포트에서 6개 /api/v1 GET, 405 �
   );
   assert.equal(badPlatformRes.status, 400);
 });
+
+test('renderStaticHtml/Markdown: 대량 미연결 정적 code 레코드는 기본 생략(요약 안내)하고 includeUnreferencedEvidence=true로 전체 출력한다', () => {
+  const commit = 'b'.repeat(40);
+  const linkedCode = makeRecord({
+    kind: 'code',
+    commit,
+    at: { path: 'src/linked.ts', lines: [1, 10], symbol: 'linkedFn', roles: ['definition'] },
+    limits: [],
+  });
+  const unreferencedCodes = [];
+  for (let i = 0; i < 250; i++) {
+    unreferencedCodes.push(
+      makeRecord({
+        kind: 'code',
+        commit,
+        at: { path: `src/mod_${i}.ts`, lines: [1, 5], symbol: `fn_${i}`, roles: ['definition'] },
+        limits: [],
+      }),
+    );
+  }
+  const vm = buildViewModel({
+    reviewInput: {
+      commit,
+      behaviors: [{ id: 'demo/linked', label: '연결 동작' }],
+      evidence: [linkedCode, ...unreferencedCodes],
+      verifications: [],
+      links: [
+        {
+          id: 'demo/linked:impl',
+          behaviorId: 'demo/linked',
+          kind: 'implementation',
+          targetId: linkedCode.id,
+          confidence: 'confirmed',
+          evidenceIds: [linkedCode.id],
+          reason: '연결된 구현',
+        },
+      ],
+      specificationSearches: [],
+      implementationSearches: [],
+    },
+  });
+
+  const compactHtml = renderStaticHtml(vm);
+  assert.ok(compactHtml.includes(linkedCode.id));
+  assert.ok(compactHtml.includes('250'));
+  assert.ok(compactHtml.includes('--all-evidence'));
+  assert.equal(compactHtml.includes(unreferencedCodes[0].id), false);
+
+  const fullHtml = renderStaticHtml(vm, undefined, { includeUnreferencedEvidence: true });
+  assert.ok(fullHtml.includes(linkedCode.id));
+  assert.ok(fullHtml.includes(unreferencedCodes[0].id));
+  assert.ok(fullHtml.length > compactHtml.length * 5);
+
+  const compactMd = renderStaticMarkdown(vm);
+  assert.ok(compactMd.includes(linkedCode.id));
+  assert.ok(compactMd.includes('--all-evidence'));
+  assert.equal(compactMd.includes(unreferencedCodes[0].id), false);
+
+  const fullMd = renderStaticMarkdown(vm, undefined, { includeUnreferencedEvidence: true });
+  assert.ok(fullMd.includes(unreferencedCodes[0].id));
+});

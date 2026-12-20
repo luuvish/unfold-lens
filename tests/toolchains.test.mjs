@@ -1138,3 +1138,86 @@ test('uv.ts & exports: 쓰기 불가 UV_CACHE_DIR 우회, isolated python3 -m ve
     assert.deepEqual(gitStatusPorcelainIgnored(dir), ['!! .unfold-lens/']);
   }
 });
+
+test('mise.ts & provider.ts: 호스트 MISE_DATA_DIR 읽기 전용 재사용(설치 도구 필터링+정확 버전) 및 전량 미설치 시 ambient 강등을 검증한다', async t => {
+  const fakeHome = mkdtempSync(path.join(tmpdir(), 'unfold-lens-mise-home-'));
+  t.after(() => {
+    rmSync(fakeHome, { recursive: true, force: true });
+  });
+
+  // 가짜 호스트 ~/.local/share/mise/installs 구성: node 24 -> ./24.22.1, rust 1.97.1 (java/maven은 미설치)
+  const hostMiseData = path.join(fakeHome, '.local', 'share', 'mise');
+  mkdirSync(path.join(hostMiseData, 'installs', 'node', '24.22.1', 'bin'), { recursive: true });
+  symlinkSync('./24.22.1', path.join(hostMiseData, 'installs', 'node', '24'));
+  mkdirSync(path.join(hostMiseData, 'installs', 'rust', '1.97.1'), { recursive: true });
+
+  const { dir, commit } = createTempGitRepo(t, {
+    'mise.toml': [
+      '[tools]',
+      'java = "temurin-21.0.13+9.0.LTS"',
+      'node = "24"',
+      'rust = { version = "1.97.1" }',
+      '',
+    ].join('\n'),
+    'Cargo.lock': '# lock\n',
+  });
+
+  const mockExec = async (_cmd, args) => {
+    if (args.includes('--version') && args.length === 1) {
+      return { exitCode: 0, stdout: '2026.12.12 macos-arm64\n', stderr: '', notFound: false, timedOut: false };
+    }
+    if (args.includes('rustc')) {
+      return { exitCode: 0, stdout: 'rustc 1.97.1\n', stderr: '', notFound: false, timedOut: false };
+    }
+    return { exitCode: 0, stdout: 'v24.22.1\n', stderr: '', notFound: false, timedOut: false };
+  };
+
+  // (1) 격리 dataDir은 비어 있고 호스트 mise dataDir에 node@24, rust@1.97.1이 설치된 경우:
+  //     호스트 MISE_DATA_DIR를 읽기 전용(MISE_AUTO_INSTALL=0, MISE_OFFLINE=1)으로 재사용하고
+  //     미설치 java는 mise exec에서 제외하며 state/cache/config는 격리 유지한다.
+  const provider = new MiseToolchainProvider({
+    exec: mockExec,
+    baseEnv: { HOME: fakeHome, PATH: process.env.PATH },
+  });
+  const envDir = path.join(dir, '.unfold-lens', 'env', commit, 'darwin-arm64');
+  const plan = await provider.preparePlan({
+    targetRoot: dir,
+    commit,
+    platform: 'darwin-arm64',
+    envDir,
+    toolsCacheDir: tmpdir(),
+  });
+
+  assert.equal(plan.reusedHostDataDir, true);
+  assert.equal(plan.dirs.dataDir, hostMiseData);
+  assert.equal(plan.resolved.env.MISE_DATA_DIR, hostMiseData);
+  assert.equal(plan.resolved.env.MISE_AUTO_INSTALL, '0');
+  assert.equal(plan.resolved.env.MISE_OFFLINE, '1');
+  assert.ok(plan.dirs.stateDir.startsWith(path.resolve(envDir, 'mise')));
+  assert.ok(plan.dirs.cacheDir.startsWith(path.resolve(envDir, 'mise')));
+  assert.ok(plan.dirs.configDir.startsWith(path.resolve(envDir, 'mise')));
+  assert.ok(plan.resolved.env.MISE_IGNORED_CONFIG_PATHS?.includes(path.resolve(dir)));
+  assert.deepEqual(plan.installedToolSpecs, ['node@24.22.1', 'rust@1.97.1']);
+  assert.deepEqual(plan.missingToolSpecs, ['java@temurin-21.0.13+9.0.LTS']);
+  assert.deepEqual(plan.resolved.commandPrefix, ['mise', 'exec', 'node@24.22.1', 'rust@1.97.1', '--']);
+  assert.ok(plan.resolved.limits?.some(l => l.includes('java@temurin-21.0.13+9.0.LTS')));
+
+  // (2) 호스트 mise에도 고정 도구가 하나도 설치돼 있지 않을 때 ToolchainManager(auto)는 ambient로 안전 강등한다.
+  const emptyHome = mkdtempSync(path.join(tmpdir(), 'unfold-lens-mise-empty-'));
+  t.after(() => {
+    rmSync(emptyHome, { recursive: true, force: true });
+  });
+  const manager = new ToolchainManager({
+    miseOptions: {
+      exec: mockExec,
+      baseEnv: { HOME: emptyHome, PATH: process.env.PATH },
+    },
+  });
+  const degraded = await manager.resolve({
+    targetRoot: dir,
+    commit,
+    platform: 'darwin-arm64',
+  });
+  assert.equal(degraded.provider.name, 'ambient');
+  assert.ok(degraded.resolved.limits?.some(l => l.includes('ambient')));
+});

@@ -1019,3 +1019,150 @@ test('회귀(#62-3): container 프로필 collect는 호스트 toolchains·comman
   assert.equal(localRunRec.at.environment.runner, 'local');
   assert.equal(localRunRec.at.environment.toolchains?.node, localRes.toolchain.toolchains.node);
 });
+
+test('실사용 개선: 루트 마크다운 명세 자동 감지, --path 범위 수집, annotate doc, 즉석 L4 -- <cmd> 및 definitionId 자동 매칭, review --compact를 검증한다', async t => {
+  const { dir, commit } = createTempGitRepo(t, {
+    'README.md': '# Demo Workspace\n',
+    'UPSTREAM_ISSUES.md': [
+      '# Upstream Issues',
+      '',
+      '## 4.1 Fixed Defects',
+      'Radial overlap removal must fail with UnsupportedGraphException instead of looping.',
+      '',
+    ].join('\n'),
+    'CHANGELOG.md': '# Changelog\n- 0.1.0\n',
+    'package.json': JSON.stringify({ name: 'demo-ws', version: '0.1.0', type: 'module' }, null, 2),
+    'packages/alpha/index.mjs': 'export function add(a, b) { return a + b; }\n',
+    'packages/alpha/alpha.test.mjs': [
+      "import test from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { add } from './index.mjs';",
+      "test('alpha_adds_numbers', () => { assert.equal(add(2, 3), 5); });",
+      '',
+    ].join('\n'),
+    'packages/beta/index.mjs': 'export function sub(a, b) { return a - b; }\n',
+  });
+
+  await runInit({ targetRoot: dir });
+
+  // 1) --path 범위 한정 L1 수집: packages/alpha만 수집하고 UPSTREAM_ISSUES.md는 감지, CHANGELOG.md는 제외
+  const l1 = await runCollect({
+    targetRoot: dir,
+    level: 'L1',
+    paths: ['packages/alpha'],
+  });
+  const store = openLensStore(dir);
+  const afterL1 = await store.loadCommitRecords(commit);
+  const docPaths = afterL1.records.filter(r => r.kind === 'doc').map(r => r.at.path);
+  assert.ok(docPaths.includes('README.md'));
+  assert.ok(docPaths.includes('UPSTREAM_ISSUES.md'));
+  assert.equal(docPaths.includes('CHANGELOG.md'), false);
+  const codePaths = afterL1.records.filter(r => r.kind === 'code').map(r => r.at.path);
+  assert.ok(codePaths.some(p => p.startsWith('packages/alpha/')));
+  assert.equal(codePaths.some(p => p.startsWith('packages/beta/')), false);
+  assert.ok(l1.recordIds.length > 0);
+
+  // 2) annotate doc: 커밋 파일 줄 범위 검증 후 불변 doc 레코드 등록 (범위 초과/삭제는 SchemaError)
+  const docAdded = await runAnnotate({
+    kind: 'doc',
+    targetRoot: dir,
+    path: 'UPSTREAM_ISSUES.md',
+    lines: [3, 4],
+    section: '4.1 Fixed Defects',
+  });
+  assert.equal(docAdded.kind, 'doc');
+  assert.equal(docAdded.action, 'added');
+  assert.deepEqual(docAdded.doc.at.lines, [3, 4]);
+
+  await assert.rejects(
+    () =>
+      runAnnotate({
+        kind: 'doc',
+        targetRoot: dir,
+        path: 'UPSTREAM_ISSUES.md',
+        lines: [1, 999],
+      }),
+    err => err instanceof SchemaError && err.exitCode === 3,
+  );
+  await assert.rejects(
+    () =>
+      runAnnotate({
+        kind: 'doc',
+        targetRoot: dir,
+        removeId: docAdded.id,
+      }),
+    err => err instanceof SchemaError && err.exitCode === 3,
+  );
+
+  // 3) 즉석 L4 명령(-- <cmd>) + --save-scenario + verdict.definitionId 자동 매칭
+  const l4 = await runCollect({
+    targetRoot: dir,
+    level: 'L4',
+    adapter: 'js-ts-dynamic',
+    scenario: 'alpha-smoke',
+    command: [process.execPath, '--test', '--test-reporter=tap', 'packages/alpha/alpha.test.mjs'],
+    saveScenario: true,
+  });
+  assert.deepEqual(l4.scenariosExecuted, ['alpha-smoke']);
+  const savedScenario = await store.loadScenario('alpha-smoke');
+  assert.ok(savedScenario !== null);
+
+  const afterL4 = await store.loadCommitRecords(commit);
+  const testCodeRec = afterL4.records.find(
+    r => r.kind === 'code' && r.at.path === 'packages/alpha/alpha.test.mjs' && r.at.roles?.includes('test'),
+  );
+  const verdictRec = afterL4.records.find(
+    r => r.kind === 'verdict' && r.criterion.kind === 'test' && r.criterion.label === 'alpha_adds_numbers',
+  );
+  assert.ok(testCodeRec);
+  assert.ok(verdictRec);
+  assert.equal(verdictRec.definitionId, testCodeRec.id);
+
+  // 4) behavior + check + verification 연결 후 review --compact 검증 (checks[].state === 'executed' 및 미연결 evidence 생략)
+  await runAnnotate({
+    kind: 'behavior',
+    targetRoot: dir,
+    id: 'alpha/add',
+    label: 'alpha add',
+  });
+  await runAnnotate({
+    kind: 'link',
+    targetRoot: dir,
+    behaviorId: 'alpha/add',
+    linkKind: 'specification',
+    targetId: docAdded.id,
+    confidence: 'confirmed',
+    evidenceIds: [docAdded.id],
+    reason: 'UPSTREAM_ISSUES.md 3-4줄 연결',
+  });
+  await runAnnotate({
+    kind: 'link',
+    targetRoot: dir,
+    behaviorId: 'alpha/add',
+    linkKind: 'check',
+    targetId: testCodeRec.id,
+    confidence: 'confirmed',
+    evidenceIds: [testCodeRec.id],
+    reason: '테스트 정의 연결',
+  });
+  await runAnnotate({
+    kind: 'link',
+    targetRoot: dir,
+    behaviorId: 'alpha/add',
+    linkKind: 'verification',
+    targetId: verdictRec.id,
+    confidence: 'confirmed',
+    evidenceIds: verdictRec.evidenceIds,
+    reason: '실행 판정 연결',
+  });
+
+  const fullReview = await runReview({ targetRoot: dir });
+  const compactReview = await runReview({ targetRoot: dir, compact: true });
+  assert.equal(fullReview.review.behaviors[0].checks[0].state, 'executed');
+  assert.equal(compactReview.review.behaviors[0].checks[0].state, 'executed');
+  assert.ok(compactReview.review.evidence.length < fullReview.review.evidence.length);
+  assert.equal(
+    compactReview.totalEvidenceCount,
+    compactReview.review.evidence.length + (compactReview.omittedEvidenceCount ?? 0),
+  );
+});

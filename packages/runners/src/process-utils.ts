@@ -198,6 +198,14 @@ export function prepareExecutionInput(
     ...baseEnv,
     ...injectedEnv,
   };
+  // `mise` 프로바이더 사용 시 호스트 셸의 `__MISE_*` 및 `MISE_SHELL`을 제거해 격리 실행 경고·오염을 차단한다.
+  if (req.toolchain?.provider === 'mise') {
+    for (const key of Object.keys(mergedEnv)) {
+      if (/^__MISE_/i.test(key) || key === 'MISE_SHELL' || key.toUpperCase() === 'MISE_SHELL') {
+        delete mergedEnv[key];
+      }
+    }
+  }
   const injectedEnvKeys = Object.keys(injectedEnv).sort();
   const filtered = filterRecordedEnv(mergedEnv, {
     allowedEnvKeys: req.allowedEnvKeys,

@@ -1,5 +1,7 @@
 import {
   SchemaError,
+  normalizePosixRelativePath,
+  type AnyRecord,
   type CodeRecord,
   type ImplementationSearch,
 } from '@unfold-lens/core';
@@ -135,6 +137,21 @@ export interface CreateStoreAdapterContextOptions {
   readonly runner?: Runner;
   readonly toolchain?: ResolvedToolchain;
   readonly toolsCacheDir?: string;
+  /**
+   * 정적 수집 범위를 특정 POSIX 경로 접두사(예: `plugins/org.eclipse.elk.alg.radial`)로 한정한다.
+   * 루트 매니페스트(`Cargo.toml`, `package.json`, `README.md` 등)는 프로젝트 감지를 위해 유지한다.
+   */
+  readonly pathPrefixes?: readonly string[];
+}
+
+function matchesPathScope(posixPath: string, normalizedPrefixes: readonly string[]): boolean {
+  if (!posixPath.includes('/')) return true;
+  for (const prefix of normalizedPrefixes) {
+    if (posixPath === prefix || posixPath.startsWith(`${prefix}/`)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -148,7 +165,12 @@ export function createStoreAdapterContext(
   options: CreateStoreAdapterContextOptions = {},
 ): StoreBackedAdapterContext {
   let cachedFiles: Promise<readonly string[]> | null = null;
+  let cachedRecords: Promise<readonly AnyRecord[]> | null = null;
   const cachedTexts = new Map<string, Promise<string>>();
+  const normalizedPrefixes =
+    options.pathPrefixes && options.pathPrefixes.length > 0
+      ? options.pathPrefixes.map(p => normalizePosixRelativePath(p, 'path'))
+      : null;
 
   return {
     targetRoot: store.targetRoot,
@@ -159,9 +181,19 @@ export function createStoreAdapterContext(
     ...(options.toolsCacheDir !== undefined ? { toolsCacheDir: options.toolsCacheDir } : {}),
     listCommitFiles: () => {
       if (cachedFiles === null) {
-        cachedFiles = store.gitListCommitFiles(commit);
+        cachedFiles = store.gitListCommitFiles(commit).then(files =>
+          normalizedPrefixes !== null
+            ? files.filter(f => matchesPathScope(f, normalizedPrefixes))
+            : files,
+        );
       }
       return cachedFiles;
+    },
+    listCommitRecords: () => {
+      if (cachedRecords === null) {
+        cachedRecords = store.loadCommitRecords(commit).then(set => set.records);
+      }
+      return cachedRecords;
     },
     readCommitFile: (posixPath: string) => {
       let pending = cachedTexts.get(posixPath);

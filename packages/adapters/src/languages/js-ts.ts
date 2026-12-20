@@ -39,9 +39,12 @@ import {
 import {
   allocateUniqueBehaviorId,
   artifactRelativeToRunDir,
+  assertNoToolchainWrapperFailure,
   dedupeBehaviors,
   findBraceBlockEndLine,
   listCommitFilesSafe,
+  listCommitTestCodeRecords,
+  matchTestDefinitionIds,
   readTextFileSafe,
   resolveRunOutputPaths,
   splitLines,
@@ -500,9 +503,13 @@ export async function detectJsTsProject(context: AdapterContext): Promise<JsTsPr
       : null;
 
   const hasPackageJson = packageJsonText !== null;
-  const hasTsConfig =
-    tsConfigText !== null ||
-    (files !== null && files.some(f => /(?:^|\/)tsconfig(?:\.[^/]+)?\.json$/.test(f)));
+  const tsConfigFiles =
+    files !== null
+      ? files.filter(f => /(?:^|\/)tsconfig(?:\.[^/]+)?\.json$/.test(f))
+      : tsConfigText !== null
+        ? ['tsconfig.json']
+        : [];
+  const hasTsConfig = tsConfigText !== null || tsConfigFiles.length > 0;
 
   const tsFiles = files ? files.filter(f => /\.[cm]?tsx?$/.test(f) && !f.endsWith('.d.ts')) : [];
   const jsFiles = files ? files.filter(f => /\.[cm]?jsx?$/.test(f)) : [];
@@ -541,7 +548,11 @@ export async function detectJsTsProject(context: AdapterContext): Promise<JsTsPr
 
   const entryPoints: string[] = [];
   if (hasPackageJson) entryPoints.push('package.json');
-  if (hasTsConfig) entryPoints.push('tsconfig.json');
+  if (tsConfigText !== null) {
+    entryPoints.push('tsconfig.json');
+  } else if (tsConfigFiles.length > 0) {
+    entryPoints.push(...tsConfigFiles.slice(0, 5));
+  }
   entryPoints.push(...lockfiles);
   if (manifest) {
     for (const p of Object.values(manifest.bins)) {
@@ -835,6 +846,8 @@ export function createJsTsDynamicAdapter(): DynamicAdapter {
           toolchain: context.toolchain,
         });
 
+        await assertNoToolchainWrapperFailure(context.toolchain, execResult);
+
         const runRec = createRunRecord({
           commit: context.commit,
           tool: effectiveCommand[0] ?? 'node',
@@ -857,13 +870,29 @@ export function createJsTsDynamicAdapter(): DynamicAdapter {
           execResult.stdoutPath,
           'process/stdout',
         );
-        const parsedTests = parseNodeTestOutput(stdoutText, {
+        const testCodeRecords = await listCommitTestCodeRecords(context);
+        const initialParsed = parseNodeTestOutput(stdoutText, {
           commit: context.commit,
           runId: runRec.id,
           file: stdoutRel,
           platform: context.platform,
           conditionPrefix: `scenario=${scenario.id}`,
         });
+        const matchedDefinitionIds = matchTestDefinitionIds(
+          initialParsed.tests.map(tc => tc.name),
+          testCodeRecords,
+        );
+        const parsedTests =
+          Object.keys(matchedDefinitionIds).length > 0
+            ? parseNodeTestOutput(stdoutText, {
+                commit: context.commit,
+                runId: runRec.id,
+                file: stdoutRel,
+                platform: context.platform,
+                conditionPrefix: `scenario=${scenario.id}`,
+                definitionIds: matchedDefinitionIds,
+              })
+            : initialParsed;
 
         const records: (BuildRecord | RunRecord | ObservationRecord | VerificationRecord)[] = [
           runRec,

@@ -38,9 +38,12 @@ import {
 import {
   allocateUniqueBehaviorId,
   artifactRelativeToRunDir,
+  assertNoToolchainWrapperFailure,
   dedupeBehaviors,
   findBraceBlockEndLine,
   listCommitFilesSafe,
+  listCommitTestCodeRecords,
+  matchTestDefinitionIds,
   parseSimpleToml,
   readTextFileSafe,
   resolveRunOutputPaths,
@@ -840,10 +843,12 @@ export function createRustDynamicAdapter(): DynamicAdapter {
           toolchain: context.toolchain,
         });
 
+        await assertNoToolchainWrapperFailure(context.toolchain, execResult);
+
         const runRec = createRunRecord({
           commit: context.commit,
           tool: effectiveCommand[0] ?? 'cargo',
-          version: execResult.environment.toolchains?.cargo ?? 'unknown',
+          version: execResult.environment.toolchains?.cargo ?? execResult.environment.toolchains?.rust ?? 'unknown',
           command: effectiveCommand,
           exitCode: execResult.exitCode,
           startedAt: execResult.startedAt,
@@ -865,7 +870,8 @@ export function createRustDynamicAdapter(): DynamicAdapter {
           execResult.stdoutPath,
           'process/stdout',
         );
-        const parsedCargo = parseCargoTestOutput(stdoutText, {
+        const testCodeRecords = await listCommitTestCodeRecords(context);
+        const initialParsed = parseCargoTestOutput(stdoutText, {
           commit: context.commit,
           runId: runRec.id,
           file: stdoutRel,
@@ -873,6 +879,22 @@ export function createRustDynamicAdapter(): DynamicAdapter {
           conditionPrefix: `scenario=${scenario.id}`,
           hasCfgTargetOs: detection.cfgTargetOsFiles.length > 0,
         });
+        const matchedDefinitionIds = matchTestDefinitionIds(
+          initialParsed.tests.map(tc => tc.name),
+          testCodeRecords,
+        );
+        const parsedCargo =
+          Object.keys(matchedDefinitionIds).length > 0
+            ? parseCargoTestOutput(stdoutText, {
+                commit: context.commit,
+                runId: runRec.id,
+                file: stdoutRel,
+                platform: context.platform,
+                conditionPrefix: `scenario=${scenario.id}`,
+                definitionIds: matchedDefinitionIds,
+                hasCfgTargetOs: detection.cfgTargetOsFiles.length > 0,
+              })
+            : initialParsed;
 
         const records: (BuildRecord | RunRecord | ObservationRecord | VerificationRecord)[] = [
           runRec,

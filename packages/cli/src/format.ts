@@ -77,8 +77,8 @@ export function formatHelp(topic?: CliCommandName): string {
       '설명: git 상태, 감지된 언어·선언 파일, Runner·ToolchainProvider, 전역 도구 캐시, Windows LongPathsEnabled를 진단한다.',
     ],
     collect: [
-      '사용법: unfold-lens collect [--level L1|L3|L4] [--scenario <name>] [--profile <name>] [--adapter <name>] [--timeout <ms>] [--behavior <id>] [--target <path>] [--commit <rev>] [--json]',
-      '설명: 깨끗한 git 작업 트리에서 정적(L1) 또는 동적·증명(L3/L4) 근거 레코드를 수집한다.',
+      '사용법: unfold-lens collect [--level L1|L3|L4] [--scenario <name>] [--save-scenario] [--path <dir,...>] [--profile <name>] [--adapter <name>] [--timeout <ms>] [--behavior <id>] [--target <path>] [--commit <rev>] [--json] [-- <command...>]',
+      '설명: 깨끗한 git 작업 트리에서 정적(L1) 또는 동적·증명(L3/L4) 근거 레코드를 수집한다. -- <command...>로 즉석 실행 시나리오를 실행할 수 있다.',
     ],
     export: [
       '사용법: unfold-lens export --out <dir> [--platform <p>] [--scenario <name>] [--target <path>] [--commit <rev>] [--json]',
@@ -95,10 +95,11 @@ export function formatHelp(topic?: CliCommandName): string {
       '  unfold-lens annotate link --behavior <id> --kind specification|implementation|observation|check|verification --target-id <recordId> --confidence confirmed|inferred --evidence <id,...> --reason <text> [--id <linkId>] [--upsert|--replace] | --remove <linkId>',
       '  unfold-lens annotate search --kind spec|impl --behavior <id> --planned <s,...> --inspected <s,...> --state complete|partial|failed [--upsert|--replace] | --remove <behaviorId>',
       '  unfold-lens annotate verdict --criterion-kind test|parity|specification [--criterion-label <text>|--spec <docId>] --condition <text> --evidence <id,...> --outcome pass|fail|not-run [--definition <codeId>] [--platform <p>] [--from <id>]',
+      '  unfold-lens annotate doc --path <posix-path> [--lines <start-end>] [--section <text>] [--spec-id <id>] [--spec-revision <n>] [--url <url>]',
     ],
     review: [
-      '사용법: unfold-lens review [--behavior <id>] [--spec <docId>] [--status <filter>] [--strict] [--target <path>] [--commit <rev>] [--json]',
-      '설명: 저장된 레코드와 검토 입력으로 양방향 완결성을 결정적으로 계산한다. --strict는 issues/conformance fail/conflict 시 종료 코드 4를 반환한다.',
+      '사용법: unfold-lens review [--behavior <id>] [--spec <docId>] [--status <filter>] [--strict] [--compact] [--target <path>] [--commit <rev>] [--json]',
+      '설명: 저장된 레코드와 검토 입력으로 양방향 완결성을 결정적으로 계산한다. --strict는 issues/conformance fail/conflict 시 종료 코드 4를 반환하며, --compact는 미연결 근거 레코드를 출력에서 생략한다.',
     ],
     explain: [
       '사용법: unfold-lens explain (--validate | --scaffold) [--name <slug>] [--title <text>] [--behavior <id>] [--target <path>] [--commit <rev>] [--json]',
@@ -111,8 +112,8 @@ export function formatHelp(topic?: CliCommandName): string {
       '설명: 두 커밋 또는 두 플랫폼 간 동작·판정·노후화 차이를 비교한다.',
     ],
     report: [
-      '사용법: unfold-lens report [--format html|md] [--out <dir>] [--target <path>] [--commit <rev>] [--json]',
-      '설명: 공유 ExplorerViewModel로 오프라인 자체 완결 HTML 또는 Markdown 정적 리포트를 생성한다.',
+      '사용법: unfold-lens report [--format html|md] [--out <dir>] [--all-evidence] [--target <path>] [--commit <rev>] [--json]',
+      '설명: 공유 ExplorerViewModel로 오프라인 자체 완결 HTML 또는 Markdown 정적 리포트를 생성한다. 대량 미연결 정적 레코드까지 모두 포함하려면 --all-evidence를 지정한다.',
     ],
     serve: [
       '사용법: unfold-lens serve [--host 127.0.0.1] [--port 4310] [--target <path>] [--commit <rev>] [--json]',
@@ -207,6 +208,9 @@ export function formatAnnotateResult(result: AnnotateResult): string {
       `  links: +${s.links.added} / ~${s.links.updated} / =${s.links.unchanged}`,
       `  specificationSearches: +${s.specificationSearches.added} / ~${s.specificationSearches.updated} / =${s.specificationSearches.unchanged}`,
       `  implementationSearches: +${s.implementationSearches.added} / ~${s.implementationSearches.updated} / =${s.implementationSearches.unchanged}`,
+      ...(result.docsAdded && result.docsAdded.length > 0
+        ? [`  docs (불변 레코드 추가): +${result.docsAdded.length}`]
+        : []),
       ...(result.verdictsAdded.length > 0
         ? [`  verdicts (불변 레코드 추가): +${result.verdictsAdded.length}`]
         : []),

@@ -145,6 +145,60 @@ export interface RenderReportOptions {
   readonly maxSnippetChars?: number;
   /** HTML에 안전한 JSON 뷰 모델을 내장할지 여부 (기본 `true`). */
   readonly embedViewModelJson?: boolean;
+  /**
+   * 미연결 대량 정적 `code`/`index` 레코드까지 모두 정적 리포트에 인라인 출력할지 여부 (기본 `false`).
+   * `false`일 때 미연결 `code`/`index` 레코드가 `maxUnreferencedEvidence`(기본 200)건을 초과하면 요약만 표시한다.
+   */
+  readonly includeUnreferencedEvidence?: boolean;
+  /** 미연결 `code`/`index` 레코드 인라인 표시 상한 (기본 200). */
+  readonly maxUnreferencedEvidence?: number;
+}
+
+/**
+ * 정적 리포트(HTML/Markdown)에 표시할 근거 레코드와 생략된 대량 미연결 정적 레코드 수를 분리한다.
+ * - 동작·설명·명세에서 참조된 모든 레코드와 `doc`/`run`/`observation`/`verdict`/`proof`/`build` 레코드는 항상 포함한다.
+ * - 미연결 `code`/`index` 레코드가 `maxUnreferencedEvidence` 이하이거나 `includeUnreferencedEvidence=true`면 전부 포함한다.
+ */
+export function selectReportEvidence(
+  viewModel: ExplorerViewModel,
+  specIdSet: ReadonlySet<string>,
+  options: RenderReportOptions = {},
+): {
+  readonly displayed: readonly EvidenceSummary[];
+  readonly omittedUnreferencedCount: number;
+  readonly totalCount: number;
+} {
+  const all = Object.values(viewModel.evidenceIndex);
+  if (options.includeUnreferencedEvidence === true) {
+    return { displayed: all, omittedUnreferencedCount: 0, totalCount: all.length };
+  }
+  const threshold = options.maxUnreferencedEvidence ?? 200;
+
+  const isReferencedOrNonStatic = (ev: EvidenceSummary): boolean =>
+    ev.referencedByBehaviorIds.length > 0 ||
+    ev.referencedByExplanationTitles.length > 0 ||
+    specIdSet.has(ev.id) ||
+    (ev.kind !== 'code' && ev.kind !== 'index');
+
+  const unreferencedBulk: EvidenceSummary[] = [];
+  const primary: EvidenceSummary[] = [];
+  for (const ev of all) {
+    if (isReferencedOrNonStatic(ev)) {
+      primary.push(ev);
+    } else {
+      unreferencedBulk.push(ev);
+    }
+  }
+
+  if (unreferencedBulk.length <= threshold) {
+    return { displayed: all, omittedUnreferencedCount: 0, totalCount: all.length };
+  }
+
+  return {
+    displayed: primary,
+    omittedUnreferencedCount: unreferencedBulk.length,
+    totalCount: all.length,
+  };
 }
 
 /** HTML/Markdown 앵커용 결정적 안전 ID 인코딩 (`[A-Za-z0-9_-]`만 허용). */

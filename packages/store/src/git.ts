@@ -291,6 +291,16 @@ export async function assertGitRepo(targetRoot: string): Promise<string> {
     }
   } catch (err) {
     if (err instanceof IntegrityError) throw err;
+    const errCode =
+      err !== null && typeof err === 'object' && 'code' in err
+        ? (err as { code?: unknown }).code
+        : undefined;
+    if (errCode === 'EPERM' || errCode === 'EACCES') {
+      throw new IntegrityError(
+        `Permission denied accessing target directory: ${resolvedTarget}`,
+        { cause: err },
+      );
+    }
     throw new IntegrityError(`Target directory does not exist: ${resolvedTarget}`, { cause: err });
   }
 

@@ -38,9 +38,12 @@ import {
 import {
   allocateUniqueBehaviorId,
   artifactRelativeToRunDir,
+  assertNoToolchainWrapperFailure,
   dedupeBehaviors,
   findIndentedBlockEndLine,
   listCommitFilesSafe,
+  listCommitTestCodeRecords,
+  matchTestDefinitionIds,
   parseSimpleToml,
   readTextFileSafe,
   resolveRunOutputPaths,
@@ -782,6 +785,8 @@ export function createPythonDynamicAdapter(): DynamicAdapter {
           toolchain: context.toolchain,
         });
 
+        await assertNoToolchainWrapperFailure(context.toolchain, execResult);
+
         const runRec = createRunRecord({
           commit: context.commit,
           tool: effectiveCommand[0] ?? 'python3',
@@ -812,15 +817,16 @@ export function createPythonDynamicAdapter(): DynamicAdapter {
           'process/stderr',
         );
 
-        const parsedStdout = parsePythonTestOutput(stdoutText, {
+        const testCodeRecords = await listCommitTestCodeRecords(context);
+        const initialStdout = parsePythonTestOutput(stdoutText, {
           commit: context.commit,
           runId: runRec.id,
           file: stdoutRel,
           platform: context.platform,
           conditionPrefix: `scenario=${scenario.id}`,
         });
-        const parsedStderr =
-          parsedStdout.tests.length === 0 && stderrText.length > 0
+        const initialStderr =
+          initialStdout.tests.length === 0 && stderrText.length > 0
             ? parsePythonTestOutput(stderrText, {
                 commit: context.commit,
                 runId: runRec.id,
@@ -829,8 +835,23 @@ export function createPythonDynamicAdapter(): DynamicAdapter {
                 conditionPrefix: `scenario=${scenario.id}`,
               })
             : null;
-
-        const chosen = parsedStderr && parsedStderr.tests.length > 0 ? parsedStderr : parsedStdout;
+        const usedStderr = Boolean(initialStderr && initialStderr.tests.length > 0);
+        const initialChosen = usedStderr ? initialStderr! : initialStdout;
+        const matchedDefinitionIds = matchTestDefinitionIds(
+          initialChosen.tests.map(tc => tc.name),
+          testCodeRecords,
+        );
+        const chosen =
+          Object.keys(matchedDefinitionIds).length > 0
+            ? parsePythonTestOutput(usedStderr ? stderrText : stdoutText, {
+                commit: context.commit,
+                runId: runRec.id,
+                file: usedStderr ? stderrRel : stdoutRel,
+                platform: context.platform,
+                conditionPrefix: `scenario=${scenario.id}`,
+                definitionIds: matchedDefinitionIds,
+              })
+            : initialChosen;
 
         const records: (BuildRecord | RunRecord | ObservationRecord | VerificationRecord)[] = [
           runRec,

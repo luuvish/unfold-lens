@@ -1,7 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
-import type { Behavior } from '@unfold-lens/core';
-import type { AdapterContext } from '@unfold-lens/plugin-sdk';
+import {
+  ToolUnavailableError,
+  type AnyRecord,
+  type Behavior,
+  type CodeRecord,
+} from '@unfold-lens/core';
+import type {
+  AdapterContext,
+  ExecutionResult,
+  ResolvedToolchain,
+} from '@unfold-lens/plugin-sdk';
 import {
   assertSafeRelativePosixPath,
   formatRunTimestamp,
@@ -13,6 +22,28 @@ import { toBehaviorSlug } from '../records.js';
 
 export interface StoreBackedAdapterContext extends AdapterContext {
   readonly listCommitFiles?: () => Promise<readonly string[]>;
+  readonly listCommitRecords?: () => Promise<readonly AnyRecord[]>;
+}
+
+/**
+ * `context`에서 현재 커밋의 `code` 테스트 정의 레코드 목록을 안전하게 조회한다.
+ */
+export async function listCommitTestCodeRecords(
+  context: AdapterContext,
+): Promise<readonly CodeRecord[]> {
+  const storeCtx = context as StoreBackedAdapterContext;
+  if (typeof storeCtx.listCommitRecords !== 'function') {
+    return [];
+  }
+  try {
+    const all = await storeCtx.listCommitRecords();
+    return all.filter(
+      (rec): rec is CodeRecord =>
+        rec.kind === 'code' && rec.at.roles?.includes('test') === true,
+    );
+  } catch {
+    return [];
+  }
 }
 
 /** `context.readCommitFile`로 지정 경로를 읽되, 파일이 없거나 바이너리/오류면 `null`을 반환한다. */
@@ -306,4 +337,99 @@ export function findIndentedBlockEndLine(lines: readonly string[], startIndex0: 
     lastNonEmpty = i + 1;
   }
   return lastNonEmpty;
+}
+
+/**
+ * 도구체인 래퍼(`mise exec` 등) 자체가 실행 실패(예: `mise ERROR ... is not a valid shim`)했을 때
+ * 대상 프로그램의 테스트 실패(`verdict: fail`)로 오분류하지 않고 `ToolUnavailableError`(종료 코드 5)를 던진다.
+ */
+export async function assertNoToolchainWrapperFailure(
+  toolchain: ResolvedToolchain | undefined,
+  execResult: ExecutionResult,
+): Promise<void> {
+  if (execResult.exitCode === 0 || execResult.exitCode === null) return;
+  if (toolchain?.provider !== 'mise') return;
+  const stderrText = (await readTextFileSafe(execResult.stderrPath)) ?? '';
+  if (/^mise ERROR\b/m.test(stderrText)) {
+    const firstErrorLine =
+      stderrText
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .find(line => line.startsWith('mise ERROR')) ?? 'mise exec failed';
+    throw new ToolUnavailableError(
+      `mise toolchain wrapper failed before target command execution: ${firstErrorLine}`,
+      {
+        tool: 'mise',
+        details: {
+          exitCode: execResult.exitCode,
+          stderrPath: execResult.stderrPath,
+        },
+      },
+    );
+  }
+}
+
+/**
+ * 테스트 실행 결과의 테스트 이름(예: Rust `all::compaction_termination_test::foo`, Python `tests.test_a.TestCase.test_x`)을
+ * 이미 수집된 `code` 테스트 정의 레코드(`roles`에 `'test'` 포함)와 모호성 없이 매칭한다.
+ */
+export function matchTestDefinitionIds(
+  testNames: readonly string[],
+  testCodeRecords: readonly CodeRecord[],
+): Readonly<Record<string, string>> {
+  if (testNames.length === 0 || testCodeRecords.length === 0) return {};
+
+  const bySymbol = new Map<string, CodeRecord[]>();
+  for (const rec of testCodeRecords) {
+    const sym = rec.at.symbol?.trim();
+    if (!sym) continue;
+    const list = bySymbol.get(sym) ?? [];
+    list.push(rec);
+    bySymbol.set(sym, list);
+  }
+
+  const matched: Record<string, string> = {};
+  for (const rawName of testNames) {
+    // Rust: `mod_a::mod_b::fn_name`, Python unittest/pytest: `pkg.mod.Class.test_fn` or `mod.py::test_fn`
+    const normalized = rawName.replaceAll('::', '/').replaceAll('.', '/');
+    const segments = normalized
+      .split('/')
+      .map(s => s.trim())
+      .filter(s => s.length > 0);
+    if (segments.length === 0) continue;
+
+    const fnName = segments[segments.length - 1];
+    const candidates = bySymbol.get(fnName) ?? bySymbol.get(rawName);
+    if (!candidates || candidates.length === 0) continue;
+
+    if (candidates.length === 1) {
+      matched[rawName] = candidates[0].id;
+      continue;
+    }
+
+    // 모듈/파일명 세그먼트로 유일 후보까지 좁힌다 (추측 매칭 금지).
+    const moduleHints = segments
+      .slice(0, -1)
+      .map(s => s.toLowerCase())
+      .filter(s => s.length > 0);
+    if (moduleHints.length === 0) continue;
+
+    const narrowed = candidates.filter(rec => {
+      const lowerPath = rec.at.path.toLowerCase();
+      return moduleHints.some(
+        hint =>
+          lowerPath.endsWith(`/${hint}.rs`) ||
+          lowerPath.endsWith(`/${hint}.py`) ||
+          lowerPath.endsWith(`/${hint}.ts`) ||
+          lowerPath.endsWith(`/${hint}.js`) ||
+          lowerPath.endsWith(`/${hint}.mjs`) ||
+          lowerPath.includes(`/${hint}/`),
+      );
+    });
+    if (narrowed.length === 1) {
+      matched[rawName] = narrowed[0].id;
+    }
+  }
+
+  return matched;
 }

@@ -8,6 +8,7 @@ import {
   behaviorAnchorId,
   evidenceAnchorId,
   lookupReportSnippet,
+  selectReportEvidence,
   specAnchorId,
   type BehaviorView,
   type EntryGroup,
@@ -731,15 +732,21 @@ export function renderStaticHtml(
   }
 </section>`;
 
-  const evidenceValues = Object.values(viewModel.evidenceIndex);
+  const selectedEvidence = selectReportEvidence(viewModel, specIdSet, options);
+  const evidenceValues = selectedEvidence.displayed;
+  const omittedBannerHtml =
+    selectedEvidence.omittedUnreferencedCount > 0
+      ? `<p class="muted"><strong>참고:</strong> 동작·명세·설명에 연결되지 않은 정적 <code>code</code>/<code>index</code> 레코드 <strong>${selectedEvidence.omittedUnreferencedCount}</strong>건(전체 ${selectedEvidence.totalCount}건 중)은 리포트 경량화를 위해 생략했다. 전체 레코드는 <code>unfold-lens serve</code>(<code>/api/v1</code>) 또는 <code>unfold-lens report --all-evidence</code>로 조회할 수 있다.</p>`
+      : '';
   const evidenceHtml = `<section id="evidence">
-  <h2>근거 레코드 색인 (${evidenceValues.length})</h2>
+  <h2>근거 레코드 색인 (${evidenceValues.length}${selectedEvidence.omittedUnreferencedCount > 0 ? ` / 전체 ${selectedEvidence.totalCount}` : ''})</h2>
+  ${omittedBannerHtml}
   ${
     evidenceValues.length > 0
       ? evidenceValues
           .map(ev => renderEvidenceCard(ev, snippets, maxSnippetChars, specIdSet))
           .join('\n')
-      : '<p class="muted">근거 레코드가 없다.</p>'
+      : '<p class="muted">표시할 근거 레코드가 없다.</p>'
   }
 </section>`;
 
@@ -757,8 +764,15 @@ export function renderStaticHtml(
   }
 </section>`;
 
+  const embeddedViewModel: ExplorerViewModel =
+    selectedEvidence.omittedUnreferencedCount > 0
+      ? {
+          ...viewModel,
+          evidenceIndex: Object.fromEntries(evidenceValues.map(ev => [ev.id, ev])),
+        }
+      : viewModel;
   const embeddedJsonScript = embedViewModelJson
-    ? `<script id="unfold-lens-view-model" type="application/json">${safeJsonForScriptTag(viewModel)}</script>`
+    ? `<script id="unfold-lens-view-model" type="application/json">${safeJsonForScriptTag(embeddedViewModel)}</script>`
     : '';
 
   return `<!DOCTYPE html>

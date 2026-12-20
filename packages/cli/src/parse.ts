@@ -110,6 +110,17 @@ export type ParsedAnnotateCommand =
       readonly outcome?: VerdictOutcome;
       readonly from?: string;
       readonly limits?: readonly string[];
+    }
+  | {
+      readonly subcommand: 'doc';
+      readonly removeId?: string;
+      readonly path?: string;
+      readonly lines?: readonly [number, number];
+      readonly section?: string;
+      readonly specId?: string;
+      readonly specRevision?: number;
+      readonly url?: string;
+      readonly limits?: readonly string[];
     };
 
 export type ParsedCliCommand =
@@ -122,6 +133,9 @@ export type ParsedCliCommand =
       readonly global: GlobalCliOptions;
       readonly level: CollectLevel;
       readonly scenario?: string;
+      readonly commandArgs?: readonly string[];
+      readonly saveScenario?: boolean;
+      readonly paths?: readonly string[];
       readonly adapter?: string;
       readonly timeoutMs?: number;
       readonly behaviorIds?: readonly string[];
@@ -151,6 +165,7 @@ export type ParsedCliCommand =
       readonly specId?: string;
       readonly status?: string;
       readonly strict: boolean;
+      readonly compact: boolean;
     }
   | {
       readonly command: 'explain';
@@ -173,6 +188,7 @@ export type ParsedCliCommand =
       readonly global: GlobalCliOptions;
       readonly format: ReportFormat;
       readonly outDir?: string;
+      readonly allEvidence: boolean;
     }
   | {
       readonly command: 'serve';
@@ -349,11 +365,40 @@ function resolveWriteMode(
   return 'add';
 }
 
+function parseLineRangeOption(
+  raw: string | undefined,
+  command: CliCommandName,
+): readonly [number, number] | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  const singleMatch = /^(\d+)$/.exec(trimmed);
+  if (singleMatch) {
+    const n = Number.parseInt(singleMatch[1], 10);
+    if (!Number.isSafeInteger(n) || n < 1) {
+      throw new CliUsageError(`Invalid --lines '${raw}' (expected <start>-<end> or <line>, >= 1)`, command);
+    }
+    return [n, n];
+  }
+  const rangeMatch = /^(\d+)\s*[-:,]\s*(\d+)$/.exec(trimmed);
+  if (!rangeMatch) {
+    throw new CliUsageError(`Invalid --lines '${raw}' (expected <start>-<end> or <line>)`, command);
+  }
+  const start = Number.parseInt(rangeMatch[1], 10);
+  const end = Number.parseInt(rangeMatch[2], 10);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) {
+    throw new CliUsageError(
+      `Invalid --lines '${raw}' (requires 1 <= start <= end)`,
+      command,
+    );
+  }
+  return [start, end];
+}
+
 function parseAnnotateArgs(
   remainingArgs: readonly string[],
 ): { readonly global: GlobalCliOptions; readonly help: boolean; readonly payload?: ParsedAnnotateCommand } {
-  // 하위 명령(`behavior|link|search|verdict`)이 있는지 먼저 확인하되, `--from-file`만 단독 지정도 허용한다.
-  const subcommands = new Set(['behavior', 'link', 'search', 'verdict']);
+  // 하위 명령(`behavior|link|search|verdict|doc`)이 있는지 먼저 확인하되, `--from-file`만 단독 지정도 허용한다.
+  const subcommands = new Set(['behavior', 'link', 'search', 'verdict', 'doc']);
   let subcommand: string | undefined;
   const filteredArgs: string[] = [];
 
@@ -391,6 +436,12 @@ function parseAnnotateArgs(
           prev === '--outcome' ||
           prev === '--from' ||
           prev === '--limit' ||
+          prev === '--path' ||
+          prev === '--lines' ||
+          prev === '--section' ||
+          prev === '--spec-id' ||
+          prev === '--spec-revision' ||
+          prev === '--url' ||
           prev === '--origin-kind' ||
           prev === '--origin-record' ||
           prev === '--origin-note');
@@ -434,6 +485,12 @@ function parseAnnotateArgs(
     outcome: { type: 'string' },
     from: { type: 'string' },
     limit: { type: 'string', multiple: true },
+    path: { type: 'string' },
+    lines: { type: 'string' },
+    section: { type: 'string' },
+    'spec-id': { type: 'string' },
+    'spec-revision': { type: 'string' },
+    url: { type: 'string' },
   } as const satisfies NonNullable<ParseArgsConfig['options']>;
 
   const { values, positionals } = runParseArgs(filteredArgs, annotateOptions, 'annotate');
@@ -461,12 +518,12 @@ function parseAnnotateArgs(
     const unknown = positionals[0];
     if (unknown !== undefined) {
       throw new CliUsageError(
-        `Unknown annotate subcommand '${unknown}' (expected behavior|link|search|verdict, or --from-file <json>)`,
+        `Unknown annotate subcommand '${unknown}' (expected behavior|link|search|verdict|doc, or --from-file <json>)`,
         'annotate',
       );
     }
     throw new CliUsageError(
-      'annotate requires a subcommand (behavior|link|search|verdict) or --from-file <json>',
+      'annotate requires a subcommand (behavior|link|search|verdict|doc) or --from-file <json>',
       'annotate',
     );
   }
@@ -601,6 +658,43 @@ function parseAnnotateArgs(
         ...(planned !== undefined ? { planned } : {}),
         ...(inspected !== undefined ? { inspected } : {}),
         ...(stateRaw !== undefined ? { state: stateRaw as SearchState } : {}),
+      },
+    };
+  }
+
+  if (subcommand === 'doc') {
+    const docPath = typeof values.path === 'string' ? values.path : undefined;
+    const docUrl = typeof values.url === 'string' ? values.url : undefined;
+    const docLines = parseLineRangeOption(
+      typeof values.lines === 'string' ? values.lines : undefined,
+      'annotate',
+    );
+    const docSpecRevision = parsePositiveIntOption(
+      typeof values['spec-revision'] === 'string' ? values['spec-revision'] : undefined,
+      'spec-revision',
+      'annotate',
+    );
+    if (removeId === undefined && !docPath && !docUrl) {
+      throw new CliUsageError(
+        'annotate doc requires --path <posix-path> or --url <url>',
+        'annotate',
+      );
+    }
+    return {
+      global,
+      help: false,
+      payload: {
+        subcommand: 'doc',
+        ...(removeId !== undefined ? { removeId } : {}),
+        ...(docPath !== undefined ? { path: docPath } : {}),
+        ...(docLines !== undefined ? { lines: docLines } : {}),
+        ...(typeof values.section === 'string' ? { section: values.section } : {}),
+        ...(typeof values['spec-id'] === 'string' ? { specId: values['spec-id'] } : {}),
+        ...(docSpecRevision !== undefined ? { specRevision: docSpecRevision } : {}),
+        ...(docUrl !== undefined ? { url: docUrl } : {}),
+        ...(Array.isArray(values.limit) && values.limit.length > 0
+          ? { limits: values.limit as readonly string[] }
+          : {}),
       },
     };
   }
@@ -761,12 +855,18 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
     }
 
     case 'collect': {
+      const dashIdx = remaining.indexOf('--');
+      const flagPart = dashIdx >= 0 ? remaining.slice(0, dashIdx) : remaining;
+      const commandArgs = dashIdx >= 0 ? remaining.slice(dashIdx + 1) : undefined;
+
       const { values, positionals } = runParseArgs(
-        remaining,
+        flagPart,
         {
           ...GLOBAL_OPTIONS_CONFIG,
           level: { type: 'string', default: 'L1' },
           scenario: { type: 'string' },
+          'save-scenario': { type: 'boolean', default: false },
+          path: { type: 'string', multiple: true },
           adapter: { type: 'string' },
           timeout: { type: 'string' },
           behavior: { type: 'string', multiple: true },
@@ -777,7 +877,13 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       if (global.help) return { command: 'help', topic: 'collect', global };
       if (positionals.length > 0) {
         throw new CliUsageError(
-          `Unexpected argument(s) for collect: ${positionals.join(', ')}`,
+          `Unexpected argument(s) for collect: ${positionals.join(', ')} (pass ad-hoc execution commands after '--')`,
+          'collect',
+        );
+      }
+      if (dashIdx >= 0 && (!commandArgs || commandArgs.length === 0)) {
+        throw new CliUsageError(
+          "Expected an execution command after '--' for collect (e.g. -- cargo test --locked)",
           'collect',
         );
       }
@@ -794,11 +900,15 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
         'collect',
       );
       const behaviorIds = splitListValues(values.behavior as readonly string[] | undefined);
+      const paths = splitListValues(values.path as readonly string[] | undefined);
       return {
         command: 'collect',
         global,
         level: rawLevel,
         ...(typeof values.scenario === 'string' ? { scenario: values.scenario } : {}),
+        ...(commandArgs && commandArgs.length > 0 ? { commandArgs } : {}),
+        ...(values['save-scenario'] === true ? { saveScenario: true } : {}),
+        ...(paths !== undefined ? { paths } : {}),
         ...(typeof values.adapter === 'string' ? { adapter: values.adapter } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         ...(behaviorIds !== undefined ? { behaviorIds } : {}),
@@ -896,6 +1006,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
           spec: { type: 'string' },
           status: { type: 'string' },
           strict: { type: 'boolean', default: false },
+          compact: { type: 'boolean', default: false },
         },
         'review',
       );
@@ -914,6 +1025,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
         ...(typeof values.spec === 'string' ? { specId: values.spec } : {}),
         ...(typeof values.status === 'string' ? { status: values.status } : {}),
         strict: values.strict === true,
+        compact: values.compact === true,
       };
     }
 
@@ -1019,6 +1131,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
           ...GLOBAL_OPTIONS_CONFIG,
           format: { type: 'string', default: 'html' },
           out: { type: 'string' },
+          'all-evidence': { type: 'boolean', default: false },
         },
         'report',
       );
@@ -1047,6 +1160,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
         global,
         format,
         ...(typeof values.out === 'string' ? { outDir: values.out } : {}),
+        allEvidence: values['all-evidence'] === true,
       };
     }
 

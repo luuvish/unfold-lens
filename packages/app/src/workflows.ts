@@ -6,6 +6,7 @@ import {
   SchemaError,
   ToolUnavailableError,
   defaultLinkId,
+  normalizePosixRelativePath,
   recordId,
   reviewBehaviors,
   validateBehavior,
@@ -16,6 +17,7 @@ import {
   type Behavior,
   type BehaviorOriginKind,
   type BehaviorReview,
+  type DocRecord,
   type EnvConfigFile,
   type EnvProfile,
   type ExplanationFile,
@@ -535,6 +537,12 @@ export interface CollectOptions {
   readonly commit?: string;
   readonly level?: CollectLevel;
   readonly scenario?: string;
+  /** 즉석 L3/L4 실행 명령 (`collect --level L4 -- cargo test ...`). */
+  readonly command?: readonly string[];
+  /** 즉석 명령 실행 시 `.unfold-lens/scenarios/<id>/scenario.json`으로 함께 저장할지 여부. */
+  readonly saveScenario?: boolean;
+  /** 정적 수집 범위를 한정할 POSIX 상대 경로 접두사 목록(`--path`). */
+  readonly paths?: readonly string[];
   readonly profile?: string;
   readonly adapter?: string;
   readonly timeoutMs?: number;
@@ -934,6 +942,7 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
         platform: targetPlatform,
         toolchain: resolvedToolchain,
         toolsCacheDir,
+        ...(opts.paths && opts.paths.length > 0 ? { pathPrefixes: opts.paths } : {}),
       });
 
       const staticAdaptersToRun: StaticAdapter[] = [];
@@ -974,9 +983,9 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
         allImplSearches.push(...res.implementationSearches);
       }
 
-      // 마크다운 명세(`doc/spec/*.md`, `README.md`) 정적 스캔 (`doc` 레코드)
+      // 마크다운 명세(`doc/spec/*.md`, `README.md`, 루트 문서 등) 정적 스캔 (`doc` 레코드)
       if (!explicitAdapter || explicitAdapter.kind === 'static') {
-        const docRecords = await collectSpecDocRecords(store, commit);
+        const docRecords = await collectSpecDocRecords(store, commit, opts.paths);
         for (const docRec of docRecords) {
           await store.putRecord(docRec);
           savedRecordsMap.set(docRec.id, docRec);
@@ -1035,13 +1044,32 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
       opts.timeoutMs,
     );
 
-    // 시나리오 목록 결정
+    // 시나리오 목록 결정 (`-- <command...>` 즉석 시나리오 또는 `.unfold-lens/scenarios/`)
     let scenarios: readonly ScenarioFile[];
-    if (opts.scenario !== undefined) {
+    if (opts.command !== undefined && opts.command.length > 0) {
+      const adhocId = opts.scenario ?? 'adhoc';
+      const adhocScenario: ScenarioFile = {
+        schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+        id: adhocId,
+        label: `CLI scenario ${adhocId} (${opts.command.join(' ')})`,
+        command: [...opts.command],
+        ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+      };
+      if (opts.saveScenario === true) {
+        const saveLock = await store.acquireWriteLock();
+        try {
+          await store.init();
+          await store.saveScenario(adhocScenario);
+        } finally {
+          await saveLock.release();
+        }
+      }
+      scenarios = [adhocScenario];
+    } else if (opts.scenario !== undefined) {
       const loaded = await store.loadScenario(opts.scenario);
       if (loaded === null) {
         throw new SchemaError(
-          `Scenario '${opts.scenario}' was not found under .unfold-lens/scenarios/${opts.scenario}/scenario.json`,
+          `Scenario '${opts.scenario}' was not found under .unfold-lens/scenarios/${opts.scenario}/scenario.json (pass '-- <command...>' to run an ad-hoc command)`,
           { path: 'scenario' },
         );
       }
@@ -1055,6 +1083,7 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
       runner: profiledRunner,
       toolchain: resolvedToolchain,
       toolsCacheDir,
+      ...(opts.paths && opts.paths.length > 0 ? { pathPrefixes: opts.paths } : {}),
     });
 
     // 사용 가능한 DynamicAdapter 탐색
@@ -1075,7 +1104,7 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
 
     if (scenarios.length === 0) {
       collectedLimits.push(
-        `수준 ${level} 수집에서 실행할 시나리오(.unfold-lens/scenarios/)가 없어 동적 실행을 건너뛰었다.`,
+        `수준 ${level} 수집에서 실행할 시나리오(.unfold-lens/scenarios/)가 없어 동적 실행을 건너뛰었다. '.unfold-lens/scenarios/<id>/scenario.json'을 작성하거나 'unfold-lens collect --level ${level} -- <command...>'로 즉석 실행할 수 있다.`,
       );
     }
 
@@ -1408,12 +1437,27 @@ export interface AnnotateVerdictOptions {
   readonly limits?: readonly string[];
 }
 
+export interface AnnotateDocOptions {
+  readonly kind: 'doc';
+  readonly targetRoot: string;
+  readonly commit?: string;
+  readonly removeId?: string;
+  readonly path?: string;
+  readonly lines?: readonly [number, number];
+  readonly section?: string;
+  readonly specId?: string;
+  readonly specRevision?: number;
+  readonly url?: string;
+  readonly limits?: readonly string[];
+}
+
 export type AnnotateOptions =
   | AnnotateFromFileOptions
   | AnnotateBehaviorOptions
   | AnnotateLinkOptions
   | AnnotateSearchOptions
-  | AnnotateVerdictOptions;
+  | AnnotateVerdictOptions
+  | AnnotateDocOptions;
 
 export type AnnotateResult =
   | {
@@ -1422,6 +1466,7 @@ export type AnnotateResult =
       readonly filePath: string;
       readonly summary: ApplyAnnotationsResult;
       readonly verdictsAdded: readonly string[];
+      readonly docsAdded?: readonly string[];
     }
   | {
       readonly kind: 'behavior';
@@ -1451,10 +1496,112 @@ export type AnnotateResult =
       readonly action: 'added';
       readonly id: string;
       readonly verdict: VerificationRecord;
+    }
+  | {
+      readonly kind: 'doc';
+      readonly commit: string;
+      readonly action: 'added';
+      readonly id: string;
+      readonly doc: DocRecord;
     };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function buildAndVerifyDocRecordFromDraft(
+  store: LensStore,
+  commit: string,
+  raw: unknown,
+  pathPrefix: string,
+): Promise<DocRecord> {
+  if (!isPlainObject(raw)) {
+    throw new SchemaError(`${pathPrefix} must be an object`, { path: pathPrefix });
+  }
+  const rawAt = isPlainObject(raw.at) ? raw.at : raw;
+  const rawPath = typeof rawAt.path === 'string' ? rawAt.path.trim() : undefined;
+  const rawUrl = typeof rawAt.url === 'string' ? rawAt.url.trim() : undefined;
+  const rawSection = typeof rawAt.section === 'string' ? rawAt.section.trim() : undefined;
+  const rawSpecId = typeof rawAt.specId === 'string' ? rawAt.specId.trim() : undefined;
+  const rawSpecRev = rawAt.specRevision;
+  const rawLines = rawAt.lines;
+
+  if (!rawPath && !rawUrl) {
+    throw new SchemaError(`${pathPrefix} requires at least 'path' or 'url'`, { path: pathPrefix });
+  }
+
+  let normalizedPath: string | undefined;
+  let validatedLines: readonly [number, number] | undefined;
+
+  if (rawPath) {
+    normalizedPath = normalizePosixRelativePath(rawPath, `${pathPrefix}.path`);
+    if (rawLines !== undefined) {
+      if (
+        !Array.isArray(rawLines) ||
+        rawLines.length !== 2 ||
+        !Number.isSafeInteger(rawLines[0]) ||
+        !Number.isSafeInteger(rawLines[1])
+      ) {
+        throw new SchemaError(`${pathPrefix}.lines must be a [start, end] integer tuple`, {
+          path: `${pathPrefix}.lines`,
+        });
+      }
+      const slice = await store.readCommitLines(commit, normalizedPath, [
+        rawLines[0] as number,
+        rawLines[1] as number,
+      ]);
+      if (slice.encoding === 'binary') {
+        throw new SchemaError(
+          `Cannot register line-ranged doc record for binary commit file '${normalizedPath}'`,
+          { path: `${pathPrefix}.path` },
+        );
+      }
+      validatedLines = [rawLines[0] as number, rawLines[1] as number];
+    } else {
+      const content = await store.readCommitFile(commit, normalizedPath);
+      if (content.encoding === 'utf8' && content.lineCount >= 1) {
+        validatedLines = [1, content.lineCount];
+      }
+    }
+  } else if (rawLines !== undefined) {
+    throw new SchemaError(`${pathPrefix}.lines requires ${pathPrefix}.path`, {
+      path: `${pathPrefix}.lines`,
+    });
+  }
+
+  let specRevision: number | undefined;
+  if (rawSpecRev !== undefined) {
+    if (typeof rawSpecRev !== 'number' || !Number.isSafeInteger(rawSpecRev) || rawSpecRev < 1) {
+      throw new SchemaError(`${pathPrefix}.specRevision must be a positive integer`, {
+        path: `${pathPrefix}.specRevision`,
+      });
+    }
+    specRevision = rawSpecRev;
+  }
+
+  const at: Record<string, unknown> = {
+    ...(normalizedPath !== undefined ? { path: normalizedPath } : {}),
+    ...(validatedLines !== undefined ? { lines: validatedLines } : {}),
+    ...(rawSection && rawSection.length > 0 ? { section: rawSection } : {}),
+    ...(rawSpecId && rawSpecId.length > 0 ? { specId: rawSpecId } : {}),
+    ...(specRevision !== undefined ? { specRevision } : {}),
+    ...(rawUrl && rawUrl.length > 0 ? { url: rawUrl } : {}),
+  };
+
+  const fields: Record<string, unknown> = {
+    kind: 'doc',
+    commit: typeof raw.commit === 'string' ? raw.commit : commit,
+    at,
+    limits: Array.isArray(raw.limits) ? raw.limits : [],
+    ...(raw.schemaVersion !== undefined ? { schemaVersion: raw.schemaVersion } : {}),
+  };
+  const id = typeof raw.id === 'string' ? raw.id : recordId(fields);
+  const candidate = { id, ...fields };
+  const validated = validateRecord(candidate, { verifyId: true, strictIds: true });
+  if (validated.kind !== 'doc') {
+    throw new SchemaError(`${pathPrefix} must have kind 'doc'`, { path: pathPrefix });
+  }
+  return validated;
 }
 
 function buildVerdictRecordFromDraft(
@@ -1522,14 +1669,32 @@ export async function runAnnotate(opts: AnnotateOptions): Promise<AnnotateResult
         store.loadReviews(commit),
       ]);
 
-      // 1) 선택적 verdicts 배열 먼저 검증 (기존 records/는 절대 변조하지 않음)
+      // 0) 선택적 docs 배열 먼저 검증 (커밋 파일·줄 범위 실존 확인; 기존 records/는 변조하지 않음)
+      const incomingDocs: DocRecord[] = [];
+      const rawDocs = parsed.docs;
+      if (rawDocs !== undefined) {
+        if (!Array.isArray(rawDocs)) {
+          throw new SchemaError('docs must be an array', { path: 'docs' });
+        }
+        for (let i = 0; i < rawDocs.length; i++) {
+          const docRec = await buildAndVerifyDocRecordFromDraft(
+            store,
+            commit,
+            rawDocs[i],
+            `docs[${i}]`,
+          );
+          incomingDocs.push(docRec);
+        }
+      }
+
+      // 1) 선택적 verdicts 배열 검증 (기존 records/ + incomingDocs 기준)
       const incomingVerdicts: VerificationRecord[] = [];
       const rawVerdicts = parsed.verdicts;
       if (rawVerdicts !== undefined) {
         if (!Array.isArray(rawVerdicts)) {
           throw new SchemaError('verdicts must be an array', { path: 'verdicts' });
         }
-        const workingRecords = buildCombinedRecordMap(recordSet);
+        const workingRecords = buildCombinedRecordMap(recordSet, incomingDocs);
         for (let i = 0; i < rawVerdicts.length; i++) {
           const verdict = buildVerdictRecordFromDraft(commit, rawVerdicts[i], `verdicts[${i}]`);
           validateVerdictWithRefs(verdict, commit, workingRecords, `verdicts[${i}]`);
@@ -1538,7 +1703,7 @@ export async function runAnnotate(opts: AnnotateOptions): Promise<AnnotateResult
         }
       }
 
-      const combinedRecords = buildCombinedRecordMap(recordSet, incomingVerdicts);
+      const combinedRecords = buildCombinedRecordMap(recordSet, [...incomingDocs, ...incomingVerdicts]);
 
       // 2) behaviors 및 suggestedBehaviors 검증
       const rawBehaviors = parsed.behaviors;
@@ -1654,7 +1819,13 @@ export async function runAnnotate(opts: AnnotateOptions): Promise<AnnotateResult
         }
       }
 
-      // 모든 검증을 통과한 뒤에만 불변 verdicts와 누적 reviews/를 저장한다.
+      // 모든 검증을 통과한 뒤에만 불변 docs/verdicts와 누적 reviews/를 저장한다.
+      const docsAdded: string[] = [];
+      for (const docRec of incomingDocs) {
+        const id = await store.putRecord(docRec);
+        docsAdded.push(id);
+      }
+
       const verdictsAdded: string[] = [];
       for (const verdict of incomingVerdicts) {
         const id = await store.putRecord(verdict);
@@ -1684,6 +1855,7 @@ export async function runAnnotate(opts: AnnotateOptions): Promise<AnnotateResult
         filePath: path.resolve(opts.filePath),
         summary,
         verdictsAdded,
+        ...(docsAdded.length > 0 ? { docsAdded } : {}),
       };
     }
 
@@ -1828,6 +2000,37 @@ export async function runAnnotate(opts: AnnotateOptions): Promise<AnnotateResult
       };
     }
 
+    if (opts.kind === 'doc') {
+      if (opts.removeId !== undefined) {
+        throw new SchemaError(
+          'Immutable doc records under records/ cannot be removed or mutated (UL-CLI-009)',
+          { path: 'doc' },
+        );
+      }
+      const docRec = await buildAndVerifyDocRecordFromDraft(
+        store,
+        commit,
+        {
+          ...(opts.path !== undefined ? { path: opts.path } : {}),
+          ...(opts.lines !== undefined ? { lines: opts.lines } : {}),
+          ...(opts.section !== undefined ? { section: opts.section } : {}),
+          ...(opts.specId !== undefined ? { specId: opts.specId } : {}),
+          ...(opts.specRevision !== undefined ? { specRevision: opts.specRevision } : {}),
+          ...(opts.url !== undefined ? { url: opts.url } : {}),
+          ...(opts.limits !== undefined ? { limits: opts.limits } : {}),
+        },
+        'doc',
+      );
+      const storedId = await store.putRecord(docRec);
+      return {
+        kind: 'doc',
+        commit,
+        action: 'added',
+        id: storedId,
+        doc: docRec,
+      };
+    }
+
     // opts.kind === 'verdict'
     if (opts.removeId !== undefined) {
       throw new SchemaError(
@@ -1872,6 +2075,8 @@ export interface ReviewOptions {
   readonly specId?: string;
   readonly status?: string;
   readonly strict?: boolean;
+  /** `true`이면 `review.evidence`에서 어떤 동작·명세에서도 참조하지 않는 미연결 레코드를 생략한다. */
+  readonly compact?: boolean;
 }
 
 export interface RunReviewResult {
@@ -1879,6 +2084,8 @@ export interface RunReviewResult {
   readonly review: ReviewOutput;
   readonly totalBehaviors: number;
   readonly filteredBehaviors: number;
+  readonly totalEvidenceCount?: number;
+  readonly omittedEvidenceCount?: number;
   readonly strict: boolean;
   readonly strictFailed: boolean;
 }
@@ -1995,10 +2202,56 @@ export async function runReview(opts: ReviewOptions): Promise<RunReviewResult> {
     filteredIssues = filteredIssues.filter(issue => linkIdsForKept.has(issue.linkId));
   }
 
+  let outputEvidence = fullReview.evidence;
+  let omittedEvidenceCount = 0;
+  if (opts.compact === true) {
+    const referencedIds = new Set<string>();
+    for (const b of filteredBehaviors) {
+      if (b.origin?.recordId) referencedIds.add(b.origin.recordId);
+      for (const l of b.links) {
+        referencedIds.add(l.targetId);
+        for (const evId of l.evidenceIds) referencedIds.add(evId);
+      }
+      for (const c of b.checks) {
+        referencedIds.add(c.definitionId);
+        for (const vId of c.verificationIds) referencedIds.add(vId);
+      }
+      for (const v of b.verifications) {
+        referencedIds.add(v.id);
+        if (v.from) referencedIds.add(v.from);
+        if (v.definitionId) referencedIds.add(v.definitionId);
+        for (const evId of v.evidenceIds) referencedIds.add(evId);
+        if (v.criterion.kind === 'specification') {
+          referencedIds.add(v.criterion.specificationId);
+        }
+      }
+      for (const p of b.proofs) {
+        referencedIds.add(p.id);
+        if (p.from) referencedIds.add(p.from);
+      }
+    }
+    for (const spec of filteredBySpec) {
+      referencedIds.add(spec.specificationId);
+      for (const l of spec.links) {
+        referencedIds.add(l.targetId);
+        for (const evId of l.evidenceIds) referencedIds.add(evId);
+      }
+    }
+    // `from` 체인(예: observation -> run) 1단계 추가 포함
+    for (const rec of fullReview.evidence) {
+      if (referencedIds.has(rec.id) && rec.from) {
+        referencedIds.add(rec.from);
+      }
+    }
+    outputEvidence = fullReview.evidence.filter(rec => referencedIds.has(rec.id));
+    omittedEvidenceCount = fullReview.evidence.length - outputEvidence.length;
+  }
+
   const outputReview: ReviewOutput = {
     ...fullReview,
     behaviors: filteredBehaviors,
     bySpecification: filteredBySpec,
+    evidence: outputEvidence,
     issues: filteredIssues,
   };
 
@@ -2015,6 +2268,12 @@ export async function runReview(opts: ReviewOptions): Promise<RunReviewResult> {
     review: outputReview,
     totalBehaviors: fullReview.behaviors.length,
     filteredBehaviors: outputReview.behaviors.length,
+    ...(opts.compact === true
+      ? {
+          totalEvidenceCount: fullReview.evidence.length,
+          omittedEvidenceCount,
+        }
+      : {}),
     strict: Boolean(opts.strict),
     strictFailed,
   };

@@ -4,6 +4,7 @@ import {
   behaviorAnchorId,
   evidenceAnchorId,
   lookupReportSnippet,
+  selectReportEvidence,
   specAnchorId,
   type BehaviorView,
   type EntryGroup,
@@ -460,11 +461,20 @@ export function renderStaticMarkdown(
   }
 
   // 근거 색인
-  const evidenceList = Object.values(viewModel.evidenceIndex);
-  out.push(`## 6. 근거 레코드 색인 (${evidenceList.length})`);
+  const selectedEvidence = selectReportEvidence(viewModel, specIdSet, options);
+  const evidenceList = selectedEvidence.displayed;
+  out.push(
+    `## 6. 근거 레코드 색인 (${evidenceList.length}${selectedEvidence.omittedUnreferencedCount > 0 ? ` / 전체 ${selectedEvidence.totalCount}` : ''})`,
+  );
   out.push('');
+  if (selectedEvidence.omittedUnreferencedCount > 0) {
+    out.push(
+      `> **참고:** 미연결 정적 \`code\`/\`index\` 레코드 ${selectedEvidence.omittedUnreferencedCount}건(전체 ${selectedEvidence.totalCount}건 중)은 생략했다. 전체 조회는 \`unfold-lens serve\` 또는 \`unfold-lens report --all-evidence\`를 사용한다.`,
+    );
+    out.push('');
+  }
   if (evidenceList.length === 0) {
-    out.push('_근거 레코드가 없다._');
+    out.push('_표시할 근거 레코드가 없다._');
     out.push('');
   } else {
     for (const ev of evidenceList) {

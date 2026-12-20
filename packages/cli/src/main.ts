@@ -142,6 +142,20 @@ function toAnnotateOptions(
         ...(payload.from !== undefined ? { from: payload.from } : {}),
         ...(payload.limits !== undefined ? { limits: payload.limits } : {}),
       };
+    case 'doc':
+      return {
+        kind: 'doc',
+        targetRoot,
+        ...(commit !== undefined ? { commit } : {}),
+        ...(payload.removeId !== undefined ? { removeId: payload.removeId } : {}),
+        ...(payload.path !== undefined ? { path: payload.path } : {}),
+        ...(payload.lines !== undefined ? { lines: payload.lines } : {}),
+        ...(payload.section !== undefined ? { section: payload.section } : {}),
+        ...(payload.specId !== undefined ? { specId: payload.specId } : {}),
+        ...(payload.specRevision !== undefined ? { specRevision: payload.specRevision } : {}),
+        ...(payload.url !== undefined ? { url: payload.url } : {}),
+        ...(payload.limits !== undefined ? { limits: payload.limits } : {}),
+      };
   }
 }
 
@@ -244,6 +258,9 @@ export async function runCli(
           ...(global.commit !== undefined ? { commit: global.commit } : {}),
           ...(global.profile !== undefined ? { profile: global.profile } : {}),
           ...(parsed.scenario !== undefined ? { scenario: parsed.scenario } : {}),
+          ...(parsed.commandArgs !== undefined ? { command: parsed.commandArgs } : {}),
+          ...(parsed.saveScenario === true ? { saveScenario: true } : {}),
+          ...(parsed.paths !== undefined ? { paths: parsed.paths } : {}),
           ...(parsed.adapter !== undefined ? { adapter: parsed.adapter } : {}),
           ...(parsed.timeoutMs !== undefined ? { timeoutMs: parsed.timeoutMs } : {}),
           ...(parsed.behaviorIds !== undefined ? { behaviorIds: parsed.behaviorIds } : {}),
@@ -300,6 +317,7 @@ export async function runCli(
           ...(parsed.specId !== undefined ? { specId: parsed.specId } : {}),
           ...(parsed.status !== undefined ? { status: parsed.status } : {}),
           strict: parsed.strict,
+          compact: parsed.compact,
         });
         if (isJson) {
           io.stdout(formatJson(result.review));
@@ -364,10 +382,11 @@ export async function runCli(
           loadSnippets: true,
         });
         const viewModel = buildViewModel(prepared.viewModelInput);
+        const renderOptions = parsed.allEvidence ? { includeUnreferencedEvidence: true } : {};
         const content =
           parsed.format === 'html'
-            ? renderStaticHtml(viewModel, prepared.snippets)
-            : renderStaticMarkdown(viewModel, prepared.snippets);
+            ? renderStaticHtml(viewModel, prepared.snippets, renderOptions)
+            : renderStaticMarkdown(viewModel, prepared.snippets, renderOptions);
 
         if (parsed.outDir !== undefined) {
           const written = await writeStaticReport(parsed.outDir, parsed.format, content);

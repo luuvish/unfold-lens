@@ -271,7 +271,22 @@ export class ToolchainManager {
       !isExplicitSelection && (options.fallbackToAmbientOnUnavailable ?? true);
 
     try {
-      resolved = await provider.prepare(request);
+      if (provider instanceof MiseToolchainProvider && allowDegrade) {
+        const plan = await provider.preparePlan(request);
+        if (
+          plan.toolSpecs.length > 0 &&
+          plan.installedToolSpecs.length === 0 &&
+          plan.resolved.env.MISE_AUTO_INSTALL !== '1'
+        ) {
+          throw new ToolUnavailableError(
+            `None of the pinned mise tools (${plan.missingToolSpecs.join(', ')}) are installed in MISE_DATA_DIR (${plan.dirs.dataDir}) and MISE_AUTO_INSTALL=0`,
+            { tool: 'mise', details: { missingToolSpecs: plan.missingToolSpecs, dataDir: plan.dirs.dataDir } },
+          );
+        }
+        resolved = plan.resolved;
+      } else {
+        resolved = await provider.prepare(request);
+      }
     } catch (err) {
       if (allowDegrade && err instanceof ToolUnavailableError && provider.name !== 'ambient') {
         const ambient = this.providers.get('ambient');

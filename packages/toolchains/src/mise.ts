@@ -1,4 +1,4 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   SchemaError,
@@ -69,12 +69,24 @@ export interface MiseProviderOptions {
   readonly miseExecutable?: string;
   /** `mise` 바이너리 부재 시에도 오류 대신 환경/명령만 구성할지 여부. 기본값 `false`. */
   readonly allowMissingMise?: boolean;
+  /**
+   * 격리 `MISE_DATA_DIR`에 고정 도구가 없고 `autoInstall=false`일 때,
+   * 호스트의 기존 `mise` 설치 디렉터리(`$MISE_DATA_DIR` 또는 `~/.local/share/mise`)를 읽기 전용으로 재사용할지 여부.
+   * 기본값 `true` (`MISE_STATE_DIR`/`CACHE`/`CONFIG` 및 `MISE_IGNORED_CONFIG_PATHS` 격리는 항상 유지).
+   */
+  readonly reuseHostInstalls?: boolean;
   readonly probeTimeoutMs?: number;
 }
 
 export interface MisePreparedPlan {
   readonly dirs: MiseIsolatedDirs;
   readonly toolSpecs: readonly string[];
+  /** 선택된 `MISE_DATA_DIR`에서 실제로 설치가 확인된 도구 지정자 목록(정확 버전 해석 포함). */
+  readonly installedToolSpecs: readonly string[];
+  /** `MISE_DATA_DIR`에서 설치를 찾지 못한 도구 지정자 목록. */
+  readonly missingToolSpecs: readonly string[];
+  /** 호스트의 기존 `MISE_DATA_DIR`을 읽기 전용으로 재사용했는지 여부. */
+  readonly reusedHostDataDir: boolean;
   readonly parsedTools: Readonly<Record<string, string>>;
   readonly ignoredConfigPaths?: string;
   readonly miseTomlResult: MiseParseResult | null;
@@ -183,6 +195,140 @@ function resolveAbsoluteMiseDir(
     );
   }
   return path.normalize(trimmed);
+}
+
+/** 호스트 사용자의 기존 `mise` 데이터 디렉터리(`installs/` 포함) 후보를 계산한다. */
+export function resolveHostMiseDataDir(
+  baseEnv: Readonly<Record<string, string | undefined>> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const envDataDir = baseEnv.MISE_DATA_DIR?.trim();
+  if (envDataDir && path.isAbsolute(envDataDir)) {
+    return path.normalize(envDataDir);
+  }
+  const xdgDataHome = baseEnv.XDG_DATA_HOME?.trim();
+  if (xdgDataHome && path.isAbsolute(xdgDataHome)) {
+    return path.join(path.normalize(xdgDataHome), 'mise');
+  }
+  if (platform === 'win32') {
+    const localAppData = baseEnv.LOCALAPPDATA?.trim();
+    if (localAppData && path.isAbsolute(localAppData)) {
+      return path.join(path.normalize(localAppData), 'mise');
+    }
+    const userProfile = baseEnv.USERPROFILE?.trim();
+    if (userProfile && path.isAbsolute(userProfile)) {
+      return path.join(path.normalize(userProfile), '.local', 'share', 'mise');
+    }
+    return null;
+  }
+  const home = baseEnv.HOME?.trim();
+  if (home && path.isAbsolute(home)) {
+    return path.join(path.normalize(home), '.local', 'share', 'mise');
+  }
+  return null;
+}
+
+function compareSemverDesc(a: string, b: string): number {
+  const partsA = a.split(/[.-]/).map(seg => (/^\d+$/.test(seg) ? Number.parseInt(seg, 10) : seg));
+  const partsB = b.split(/[.-]/).map(seg => (/^\d+$/.test(seg) ? Number.parseInt(seg, 10) : seg));
+  const len = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < len; i++) {
+    const x = partsA[i];
+    const y = partsB[i];
+    if (x === undefined && y === undefined) return 0;
+    if (x === undefined) return 1;
+    if (y === undefined) return -1;
+    if (typeof x === 'number' && typeof y === 'number' && x !== y) {
+      return y - x;
+    }
+    const sx = String(x);
+    const sy = String(y);
+    if (sx !== sy) return sy.localeCompare(sx);
+  }
+  return 0;
+}
+
+/**
+ * `dataDir/installs/<tool>`에서 요청된 버전(정확 버전 또는 `24` 같은 메이저/마이너 접두 심볼릭 링크)이
+ * 실제로 설치돼 있는지 확인하고, 가능하면 정확한 설치 버전 문자열을 반환한다.
+ */
+async function resolveInstalledMiseVersion(
+  dataDir: string,
+  toolName: string,
+  requestedVer: string,
+): Promise<string | null> {
+  const toolInstallsDir = path.join(dataDir, 'installs', toolName);
+  const directPath = path.join(toolInstallsDir, requestedVer);
+
+  if (await isDirectory(directPath)) {
+    try {
+      const linkInfo = await lstat(toFsPath(directPath));
+      if (linkInfo.isSymbolicLink()) {
+        const target = await readlink(toFsPath(directPath));
+        if (!path.isAbsolute(target)) {
+          const resolved = path.resolve(toolInstallsDir, target);
+          if (path.dirname(resolved) === path.resolve(toolInstallsDir)) {
+            const base = path.basename(resolved);
+            if (SAFE_MISE_VERSION_PATTERN.test(base)) {
+              return base;
+            }
+          }
+        }
+      }
+    } catch {
+      // 읽기 실패 시 요청 버전을 그대로 유지한다.
+    }
+    return requestedVer;
+  }
+
+  let entries: string[];
+  try {
+    entries = await readdir(toFsPath(toolInstallsDir));
+  } catch {
+    return null;
+  }
+
+  const prefix = `${requestedVer}.`;
+  const candidates: string[] = [];
+  for (const entry of entries) {
+    if (entry.startsWith('.') || !entry.startsWith(prefix)) continue;
+    if (await isDirectory(path.join(toolInstallsDir, entry))) {
+      candidates.push(entry);
+    }
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort(compareSemverDesc);
+  return candidates[0];
+}
+
+interface MiseInstallScan {
+  readonly installedSpecs: readonly string[];
+  readonly missingSpecs: readonly string[];
+  readonly resolvedByTool: Readonly<Record<string, string>>;
+}
+
+async function scanInstalledMiseSpecs(
+  dataDir: string,
+  specs: readonly string[],
+): Promise<MiseInstallScan> {
+  const installedSpecs: string[] = [];
+  const missingSpecs: string[] = [];
+  const resolvedByTool: Record<string, string> = {};
+
+  for (const spec of specs) {
+    const atIdx = spec.lastIndexOf('@');
+    const toolName = spec.slice(0, atIdx);
+    const toolVer = spec.slice(atIdx + 1);
+    const installedVer = await resolveInstalledMiseVersion(dataDir, toolName, toolVer);
+    if (installedVer !== null) {
+      installedSpecs.push(`${toolName}@${installedVer}`);
+      resolvedByTool[toolName] = installedVer;
+    } else {
+      missingSpecs.push(spec);
+    }
+  }
+
+  return { installedSpecs, missingSpecs, resolvedByTool };
 }
 
 /**
@@ -294,28 +440,28 @@ export class MiseToolchainProvider implements ToolchainProvider {
 
     // 3. 4종 `MISE_*_DIR` 모두 절대 경로로 격리 (`#8` PoC-3 #1)
     const miseBaseDir = path.resolve(envBaseDir, 'mise');
-    const dirs: MiseIsolatedDirs = {
-      dataDir: resolveAbsoluteMiseDir(
-        this.options.dataDir ?? profileEnv.MISE_DATA_DIR,
-        path.join(miseBaseDir, 'data'),
-        'MISE_DATA_DIR',
-      ),
-      stateDir: resolveAbsoluteMiseDir(
-        this.options.stateDir ?? profileEnv.MISE_STATE_DIR,
-        path.join(miseBaseDir, 'state'),
-        'MISE_STATE_DIR',
-      ),
-      cacheDir: resolveAbsoluteMiseDir(
-        this.options.cacheDir ?? profileEnv.MISE_CACHE_DIR,
-        path.join(miseBaseDir, 'cache'),
-        'MISE_CACHE_DIR',
-      ),
-      configDir: resolveAbsoluteMiseDir(
-        this.options.configDir ?? profileEnv.MISE_CONFIG_DIR,
-        path.join(miseBaseDir, 'config'),
-        'MISE_CONFIG_DIR',
-      ),
-    };
+    const explicitDataDir =
+      this.options.dataDir !== undefined || profileEnv.MISE_DATA_DIR !== undefined;
+    const initialDataDir = resolveAbsoluteMiseDir(
+      this.options.dataDir ?? profileEnv.MISE_DATA_DIR,
+      path.join(miseBaseDir, 'data'),
+      'MISE_DATA_DIR',
+    );
+    const isolatedStateDir = resolveAbsoluteMiseDir(
+      this.options.stateDir ?? profileEnv.MISE_STATE_DIR,
+      path.join(miseBaseDir, 'state'),
+      'MISE_STATE_DIR',
+    );
+    const isolatedCacheDir = resolveAbsoluteMiseDir(
+      this.options.cacheDir ?? profileEnv.MISE_CACHE_DIR,
+      path.join(miseBaseDir, 'cache'),
+      'MISE_CACHE_DIR',
+    );
+    const isolatedConfigDir = resolveAbsoluteMiseDir(
+      this.options.configDir ?? profileEnv.MISE_CONFIG_DIR,
+      path.join(miseBaseDir, 'config'),
+      'MISE_CONFIG_DIR',
+    );
 
     // 4. 대상 `mise.toml` / `.tool-versions` 정적 안전 파싱 (절대 실행하지 않음)
     let miseTomlResult: MiseParseResult | null = null;
@@ -360,6 +506,41 @@ export class MiseToolchainProvider implements ToolchainProvider {
       limits.push(`Skipped mise tool specifier: ${note}`);
     }
 
+    // 4b. 격리 `MISE_DATA_DIR` 및(필요 시) 호스트 `mise` 설치 디렉터리 읽기 전용 탐색
+    const autoInstallEnabled = this.options.autoInstall === true;
+    let effectiveDataDir = initialDataDir;
+    let reusedHostDataDir = false;
+    let installScan = await scanInstalledMiseSpecs(effectiveDataDir, specs);
+
+    if (
+      !explicitDataDir &&
+      !autoInstallEnabled &&
+      this.options.reuseHostInstalls !== false &&
+      specs.length > 0 &&
+      installScan.installedSpecs.length === 0
+    ) {
+      const hostDataDir = resolveHostMiseDataDir(effectiveBaseEnv, this.platform);
+      if (
+        hostDataDir !== null &&
+        path.resolve(hostDataDir) !== path.resolve(initialDataDir) &&
+        (await isDirectory(path.join(hostDataDir, 'installs')))
+      ) {
+        const hostScan = await scanInstalledMiseSpecs(hostDataDir, specs);
+        if (hostScan.installedSpecs.length > 0) {
+          effectiveDataDir = hostDataDir;
+          reusedHostDataDir = true;
+          installScan = hostScan;
+        }
+      }
+    }
+
+    const dirs: MiseIsolatedDirs = {
+      dataDir: effectiveDataDir,
+      stateDir: isolatedStateDir,
+      cacheDir: isolatedCacheDir,
+      configDir: isolatedConfigDir,
+    };
+
     // 5. 격리 환경 변수 조립
     const env: Record<string, string> = {
       ...profileEnv,
@@ -388,13 +569,15 @@ export class MiseToolchainProvider implements ToolchainProvider {
       );
     }
 
-    // 결정적/오프라인 제어 (`MISE_AUTO_INSTALL=0` 기본, `MISE_OFFLINE=1` 선택)
+    // 결정적/오프라인 제어 (`MISE_AUTO_INSTALL=0` 기본; 호스트 MISE_DATA_DIR 재사용 시 읽기 전용·무네트워크 `MISE_OFFLINE=1` 강제)
     const offline =
-      this.options.offline === true || profileEnv.MISE_OFFLINE === '1';
+      this.options.offline === true ||
+      profileEnv.MISE_OFFLINE === '1' ||
+      reusedHostDataDir;
     if (offline) {
       env.MISE_OFFLINE = '1';
-      env.MISE_AUTO_INSTALL = this.options.autoInstall === true ? '1' : '0';
-    } else if (this.options.autoInstall === true) {
+      env.MISE_AUTO_INSTALL = autoInstallEnabled ? '1' : '0';
+    } else if (autoInstallEnabled) {
       env.MISE_AUTO_INSTALL = '1';
     } else if (this.options.autoInstall === false || profileEnv.MISE_AUTO_INSTALL === undefined) {
       env.MISE_AUTO_INSTALL = '0';
@@ -428,35 +611,45 @@ export class MiseToolchainProvider implements ToolchainProvider {
     }
 
     // `MISE_DATA_DIR/installs/<tool>/<ver>`에 이미 설치된 도구가 있으면 실제 버전을 안전 조회한다.
-    if (miseVersion !== null && specs.length > 0) {
-      for (const spec of specs) {
+    if (miseVersion !== null && installScan.installedSpecs.length > 0) {
+      for (const spec of installScan.installedSpecs) {
         const atIdx = spec.lastIndexOf('@');
         const toolName = spec.slice(0, atIdx);
         const toolVer = spec.slice(atIdx + 1);
-        const installPath = path.join(dirs.dataDir, 'installs', toolName, toolVer);
-        if (await isDirectory(installPath)) {
-          const probeCmd = toolName === 'nodejs' ? 'node' : toolName;
-          const probed = await probeToolVersion(
-            miseBin,
-            ['exec', spec, '--', probeCmd, '--version'],
-            {
-              cwd: resolvedRoot,
-              env: spawnEnv,
-              timeoutMs: this.probeTimeoutMs,
-              platform: this.platform,
-              exec: this.execFn,
-              label: probeCmd,
-            },
-          );
-          toolchains[toolName] = probed ?? toolVer;
-        }
+        const probeCmd =
+          toolName === 'nodejs' ? 'node' : toolName === 'rust' ? 'rustc' : toolName;
+        const probed = await probeToolVersion(
+          miseBin,
+          ['exec', spec, '--', probeCmd, '--version'],
+          {
+            cwd: resolvedRoot,
+            env: spawnEnv,
+            timeoutMs: this.probeTimeoutMs,
+            platform: this.platform,
+            exec: this.execFn,
+            label: probeCmd,
+          },
+        );
+        toolchains[toolName] = probed ?? toolVer;
       }
     }
 
-    // 7. `mise exec <tool>@<ver> --` 명령 접두사 구성 (`@system` 배제)
+    // 7. `mise exec <tool>@<ver> --` 명령 접두사 구성 (`@system` 배제; 미설치 도구는 한계 기록)
+    let activeSpecs: readonly string[];
+    if (installScan.installedSpecs.length > 0 && !autoInstallEnabled) {
+      activeSpecs = installScan.installedSpecs;
+      if (installScan.missingSpecs.length > 0) {
+        limits.push(
+          `mise.toml의 미설치 도구(${installScan.missingSpecs.join(', ')})는 MISE_DATA_DIR(${dirs.dataDir})에 없어 mise exec에서 제외했다.`,
+        );
+      }
+    } else {
+      activeSpecs = specs;
+    }
+
     const commandPrefix =
-      specs.length > 0
-        ? [miseBin, 'exec', ...specs, '--']
+      activeSpecs.length > 0
+        ? [miseBin, 'exec', ...activeSpecs, '--']
         : [miseBin, 'exec', '--'];
 
     if (specs.length === 0) {
@@ -476,7 +669,10 @@ export class MiseToolchainProvider implements ToolchainProvider {
 
     return {
       dirs,
-      toolSpecs: specs,
+      toolSpecs: activeSpecs,
+      installedToolSpecs: installScan.installedSpecs,
+      missingToolSpecs: installScan.missingSpecs,
+      reusedHostDataDir,
       parsedTools,
       ...(ignoredConfigPaths !== undefined ? { ignoredConfigPaths } : {}),
       miseTomlResult,

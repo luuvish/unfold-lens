@@ -211,36 +211,80 @@ export async function resolveTargetCommit(
 const SPEC_DOC_FILE_LIMIT =
   '정적 마크다운 명세 스캔으로 추출한 문서·조항 위치이며 의미적 해석은 포함하지 않는다.';
 
+const IGNORED_ROOT_MARKDOWN_NAMES = new Set([
+  'license.md',
+  'changelog.md',
+  'history.md',
+  'contributing.md',
+  'code_of_conduct.md',
+  'security.md',
+  'notice.md',
+]);
+
 function isCandidateSpecDocPath(posixPath: string): boolean {
   const lower = posixPath.toLowerCase();
   if (!lower.endsWith('.md')) return false;
-  if (lower.startsWith('node_modules/') || lower.includes('/node_modules/')) return false;
-  if (lower.startsWith('.unfold-lens/') || lower.includes('/.unfold-lens/')) return false;
-
-  if (lower === 'readme.md' || lower === 'spec.md' || lower === 'specification.md') {
-    return true;
+  if (
+    lower.startsWith('node_modules/') ||
+    lower.includes('/node_modules/') ||
+    lower.startsWith('.unfold-lens/') ||
+    lower.includes('/.unfold-lens/') ||
+    lower.startsWith('external/') ||
+    lower.includes('/external/') ||
+    lower.startsWith('vendor/') ||
+    lower.includes('/vendor/') ||
+    lower.startsWith('target/') ||
+    lower.includes('/target/')
+  ) {
+    return false;
   }
+
+  // 루트 마크다운 문서(README, SPEC, UPSTREAM_ISSUES, CUSTOM_FEATURES, TESTING 등) — 변경 이력/라이선스 제외
+  if (!lower.includes('/')) {
+    return !IGNORED_ROOT_MARKDOWN_NAMES.has(lower);
+  }
+
+  // 명세·문서 디렉터리 (`doc/spec/`, `docs/spec/`, `spec/`, `specs/`, `docs/`)
   if (
     lower.startsWith('doc/spec/') ||
     lower.startsWith('docs/spec/') ||
     lower.startsWith('spec/') ||
-    lower.startsWith('specs/')
+    lower.startsWith('specs/') ||
+    lower.startsWith('docs/')
   ) {
     return true;
   }
+
+  // 워크스페이스 크레이트/패키지 README (`crates/*/README.md`, `packages/*/README.md`, `plugins/*/README.md`)
+  if (/^(?:crates|packages|plugins)\/[^/]+\/readme\.md$/.test(lower)) {
+    return true;
+  }
+
   return false;
 }
 
 /**
- * 커밋 트리의 마크다운 명세 문서(`README.md`, `doc/spec/*.md` 등)에서
+ * 커밋 트리의 마크다운 명세 문서(`README.md`, `doc/spec/*.md`, 루트 설계/이슈 문서 등)에서
  * 문서 단위 및 요구사항 ID(`UL-*-NNN` 표 행) `doc` 레코드를 정적 추출한다.
  */
 export async function collectSpecDocRecords(
   store: LensStore,
   commit: string,
+  pathPrefixes?: readonly string[],
 ): Promise<readonly DocRecord[]> {
   const allFiles = await store.gitListCommitFiles(commit);
-  const specFiles = allFiles.filter(isCandidateSpecDocPath).sort();
+  const normalizedPrefixes =
+    pathPrefixes && pathPrefixes.length > 0
+      ? pathPrefixes.map(p => normalizePosixRelativePath(p, 'path'))
+      : null;
+  const specFiles = allFiles
+    .filter(isCandidateSpecDocPath)
+    .filter(p => {
+      if (normalizedPrefixes === null) return true;
+      if (!p.includes('/')) return true;
+      return normalizedPrefixes.some(prefix => p === prefix || p.startsWith(`${prefix}/`));
+    })
+    .sort();
   if (specFiles.length === 0) return [];
 
   const recordsById = new Map<string, DocRecord>();
