@@ -400,11 +400,11 @@ function isSpecRequirementHeader(cells) {
 }
 
 /**
- * (b) `doc/spec/01..06`의 모든 `UL-*` 요구사항 정의가 100% 고유하고 전부 `확정` 상태인지 검증한다.
+ * (b) `docs/spec/01..06`의 모든 `UL-*` 요구사항 정의가 100% 고유하고 전부 `확정` 상태인지 검증한다.
  */
 export function checkSpecDefinitions(rootDir) {
   const resolvedRoot = resolve(rootDir);
-  const specDir = join(resolvedRoot, 'doc', 'spec');
+  const specDir = join(resolvedRoot, 'docs', 'spec');
   const violations = [];
   const definitions = new Map();
 
@@ -413,7 +413,7 @@ export function checkSpecDefinitions(rootDir) {
       ok: false,
       specFiles: [],
       definitions,
-      violations: ['[spec] Missing directory doc/spec'],
+      violations: ['[spec] Missing directory docs/spec'],
     };
   }
 
@@ -423,9 +423,9 @@ export function checkSpecDefinitions(rootDir) {
     const prefix = `0${num}-`;
     const matches = allEntries.filter(name => name.startsWith(prefix) && name.endsWith('.md'));
     if (matches.length === 0) {
-      violations.push(`[spec] Missing specification document doc/spec/${prefix}*.md`);
+      violations.push(`[spec] Missing specification document docs/spec/${prefix}*.md`);
     } else if (matches.length > 1) {
-      violations.push(`[spec] Multiple specification documents match doc/spec/${prefix}*.md: ${matches.join(', ')}`);
+      violations.push(`[spec] Multiple specification documents match docs/spec/${prefix}*.md: ${matches.join(', ')}`);
     } else {
       numberedFiles.push(join(specDir, matches[0]));
     }
@@ -522,11 +522,11 @@ export function checkSpecDefinitions(rootDir) {
 }
 
 /**
- * (c) `doc/milestones/M1..M6`이 `doc/spec/01..06`의 모든 `UL-*` ID를 100% 매핑하며 미등록/미매핑 ID가 0개인지 검증한다.
+ * (c) `docs/milestones/M1..M6`이 `docs/spec/01..06`의 모든 `UL-*` ID를 100% 매핑하며 미등록/미매핑 ID가 0개인지 검증한다.
  */
 export function checkMilestoneCoverage(rootDir, specDefinitions) {
   const resolvedRoot = resolve(rootDir);
-  const milestonesDir = join(resolvedRoot, 'doc', 'milestones');
+  const milestonesDir = join(resolvedRoot, 'docs', 'milestones');
   const violations = [];
   const mappedIds = new Map();
 
@@ -535,7 +535,7 @@ export function checkMilestoneCoverage(rootDir, specDefinitions) {
       ok: false,
       milestoneFiles: [],
       mappedIds,
-      violations: ['[milestone] Missing directory doc/milestones'],
+      violations: ['[milestone] Missing directory docs/milestones'],
     };
   }
 
@@ -545,9 +545,9 @@ export function checkMilestoneCoverage(rootDir, specDefinitions) {
     const prefix = `M${num}-`;
     const matches = allEntries.filter(name => name.startsWith(prefix) && name.endsWith('.md'));
     if (matches.length === 0) {
-      violations.push(`[milestone] Missing milestone document doc/milestones/${prefix}*.md`);
+      violations.push(`[milestone] Missing milestone document docs/milestones/${prefix}*.md`);
     } else if (matches.length > 1) {
-      violations.push(`[milestone] Multiple milestone documents match doc/milestones/${prefix}*.md: ${matches.join(', ')}`);
+      violations.push(`[milestone] Multiple milestone documents match docs/milestones/${prefix}*.md: ${matches.join(', ')}`);
     } else {
       milestoneFiles.push(join(milestonesDir, matches[0]));
     }
@@ -609,7 +609,7 @@ export function checkMilestoneCoverage(rootDir, specDefinitions) {
     if (!mappedIds.has(id)) {
       const def = specDefinitions.get(id);
       violations.push(
-        `[milestone-unmapped] Spec ID '${id}' (${def.file}:${def.line}) is not mapped in any doc/milestones/M1..M6`,
+        `[milestone-unmapped] Spec ID '${id}' (${def.file}:${def.line}) is not mapped in any docs/milestones/M1..M6`,
       );
     }
   }
@@ -623,7 +623,7 @@ export function checkMilestoneCoverage(rootDir, specDefinitions) {
 }
 
 /**
- * 저장소 전체의 마크다운 상대 링크, `doc/spec/01..06` `UL-*` 확정 유일성, `doc/milestones/M1..M6` 커버리지를 검증한다.
+ * 저장소 전체의 마크다운 상대 링크, `docs/spec/01..06` `UL-*` 확정 유일성, `docs/milestones/M1..M6` 커버리지를 검증한다.
  */
 export function checkDocs(rootDir) {
   const links = checkMarkdownLinks(rootDir);

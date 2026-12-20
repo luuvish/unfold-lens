@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -9,7 +9,6 @@ import {
   canonicalJson,
   normalizePosixRelativePath,
   recordId,
-  reviewBehaviors,
 } from '@unfold-lens/core';
 import {
   assertSafeRelativePosixPath,
@@ -48,43 +47,27 @@ function reverseObjectKeysDeep(value) {
 }
 
 test('verifyCrossPlatformDeterminism은 골든 SHA-256 다이제스트와 바이트 단위 일치를 검증한다 (UL-ACC-002)', () => {
-  const result = verifyCrossPlatformDeterminism(repoRoot);
+  const result = verifyCrossPlatformDeterminism();
   assert.equal(result.ok, true, result.violations.join('\n'));
-  assert.equal(result.elkRecordCount, 36);
+  assert.ok(result.itemCount > 0);
   assert.equal(result.syntheticRecordCount, 5);
   assert.deepEqual(result.digests, GOLDEN_DIGESTS);
 });
 
-test('elk-rs review-input.json의 reviewBehaviors() 및 전 레코드 recordId()는 키 순서와 무관하게 골든 SHA-256과 일치한다 (UL-ACC-002)', () => {
-  const elkPath = join(repoRoot, 'examples', 'elk-rs-layered', 'review-input.json');
-  const elkInput = JSON.parse(readFileSync(elkPath, 'utf8'));
-  const reversedElkInput = reverseObjectKeysDeep(elkInput);
-
-  const reviewOriginal = reviewBehaviors(elkInput);
-  const reviewReversed = reviewBehaviors(reversedElkInput);
-  assert.deepEqual(reviewOriginal.issues, []);
-  assert.equal(canonicalJson(reviewOriginal), canonicalJson(reviewReversed));
-  assert.equal(
-    sha256Hex(canonicalJson(reviewOriginal)),
-    GOLDEN_DIGESTS.elkReviewCanonicalSha256,
-  );
-
-  const allRecords = [...elkInput.evidence, ...elkInput.verifications];
-  const reversedRecords = [...reversedElkInput.evidence, ...reversedElkInput.verifications];
-  assert.equal(allRecords.length, 36);
-
-  const recomputedIds = allRecords.map((rec, idx) => {
-    const idA = recordId(rec);
-    const idB = recordId(reversedRecords[idx]);
-    assert.equal(idA, rec.id);
-    assert.equal(idB, rec.id);
-    return idA;
-  });
-  assert.equal(sha256Hex(canonicalJson(recomputedIds)), GOLDEN_DIGESTS.elkRecordIdsSha256);
+test('문서와 TypeScript·Rust·Python·Lean을 파일 순서와 경로 표기를 바꿔 추출해도 같은 항목과 관계를 얻는다', () => {
+  const { extraction, extractionMatches } = computeCrossPlatformDigests();
+  assert.equal(extractionMatches, true);
+  for (const [path, kind] of [
+    ['docs/rules.md', 'requirement'], ['src/check.ts', 'interface'], ['src/lib.rs', 'test'],
+    ['tests/test_check.py', 'test'], ['Proof/Check.lean', 'proof'],
+  ]) assert.ok(extraction.items.some(i => i.path === path && i.kind === kind), path);
+  assert.ok(extraction.relations.some(r => r.kind === 'calls'));
+  const reversed = reverseObjectKeysDeep(extraction);
+  assert.equal(sha256Hex(canonicalJson(reversed)), GOLDEN_DIGESTS.extractionCanonicalSha256);
 });
 
 test('합성 Windows/POSIX 경로 정규화 레코드는 바이트 수준 동일한 recordId()와 reviewBehaviors() 결과를 산출한다 (UL-ACC-002)', () => {
-  const computed = computeCrossPlatformDigests(repoRoot);
+  const computed = computeCrossPlatformDigests();
   assert.equal(computed.windowsMatchesPosixPayload, true);
   assert.equal(computed.windowsMatchesPosixEnv, true);
   assert.deepEqual(computed.windowsBundle.recordIds, computed.posixBundle.recordIds);
@@ -254,17 +237,19 @@ test('filterRecordedEnv는 Windows/POSIX 환경 키 순서와 무관하게 동�
 
   assert.ok(fromWin.warnings.length >= 4);
   assert.equal(
-    computeCrossPlatformDigests(repoRoot).digests.filteredEnvCanonicalSha256,
+    computeCrossPlatformDigests().digests.filteredEnvCanonicalSha256,
     GOLDEN_DIGESTS.filteredEnvCanonicalSha256,
   );
 });
 
-test('checkDocs는 실제 저장소를 통과하고 CRLF/코드 블록 무시 및 깨진 링크·비확정 명세·미매핑 마일스톤을 차단한다', t => {
+test('checkDocs는 실제 저장소의 명세와 구현 계획을 대조한다', () => {
   const real = checkDocs(repoRoot);
   assert.equal(real.ok, true, real.violations.join('\n'));
   assert.equal(real.specs.definitions.size, 102);
   assert.equal(real.milestones.mappedIds.size, 102);
+});
 
+test('checkDocs는 CRLF 문서의 코드 블록을 무시하고 깨진 링크·비확정 명세·미매핑 마일스톤을 차단한다', t => {
   // 코드 블록 및 인라인 백틱 안의 가짜 링크는 무시되어야 한다.
   const codeLinks = extractMarkdownLinks([
     '정상 링크 [ok](README.md)',
@@ -282,15 +267,15 @@ test('checkDocs는 실제 저장소를 통과하고 CRLF/코드 블록 무시 �
   const tempDir = mkdtempSync(join(tmpdir(), 'unfold-lens-docs-check-'));
   t.after(() => rmSync(tempDir, { recursive: true, force: true }));
 
-  mkdirSync(join(tempDir, 'doc', 'spec'), { recursive: true });
-  mkdirSync(join(tempDir, 'doc', 'milestones'), { recursive: true });
+  mkdirSync(join(tempDir, 'docs', 'spec'), { recursive: true });
+  mkdirSync(join(tempDir, 'docs', 'milestones'), { recursive: true });
 
   for (let i = 1; i <= 6; i += 1) {
     const id = `UL-TEST-00${i}`;
     const status = i === 2 ? '초안' : '확정';
     const dupRow = i === 3 ? `\r\n| \`UL-TEST-001\` | 1 | \`MUST\` | 확정 | 중복 | 없음 |` : '';
     writeFileSync(
-      join(tempDir, 'doc', 'spec', `0${i}-sample.md`),
+      join(tempDir, 'docs', 'spec', `0${i}-sample.md`),
       [
         `# 0${i}`,
         '',
@@ -302,7 +287,7 @@ test('checkDocs는 실제 저장소를 통과하고 CRLF/코드 블록 무시 �
     );
     const milestoneIds = i === 6 ? '`UL-TEST-999`' : `\`UL-TEST-00${i}\``;
     writeFileSync(
-      join(tempDir, 'doc', 'milestones', `M${i}-sample.md`),
+      join(tempDir, 'docs', 'milestones', `M${i}-sample.md`),
       [
         `# M${i}`,
         '',

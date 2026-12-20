@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -14,7 +14,6 @@ import {
 import { openLensStore } from '@unfold-lens/store';
 import {
   EXPLAINER_PACKAGE,
-  checkExplanationConsistency,
   scaffoldExplanation,
   validateCommitExplanation,
 } from '@unfold-lens/explainer';
@@ -56,62 +55,8 @@ const SAMPLE_ENV = {
   toolchains: { node: 'v24.0.0' },
 };
 
-const elkReviewInput = JSON.parse(
-  readFileSync(new URL('../examples/elk-rs-layered/review-input.json', import.meta.url), 'utf8'),
-);
-
-test('scaffoldExplanation: elk-rs-layered 검토 결과에서 유효한 하이브리드 설명 JSON 초안을 생성한다 (UL-EXP-001, UL-EXP-004, UL-EXP-006, UL-EXP-007)', () => {
-  assert.equal(EXPLAINER_PACKAGE, '@unfold-lens/explainer');
-
-  const reviewOutput = reviewBehaviors(elkReviewInput);
-  const explanation = scaffoldExplanation(reviewOutput);
-
-  assert.equal(explanation.schemaVersion, SCHEMA_VERSIONS.EXPLANATION);
-  assert.equal(explanation.commit, reviewOutput.commit);
-  assert.deepEqual(explanation.behaviorIds, [
-    'coffman_graham_layer_bound',
-    'edge_section_end_point_source_south',
-    'coffman_graham_in_layer_order',
-  ]);
-  assert.ok(explanation.sentences.length >= 6);
-  assert.ok(Array.isArray(explanation.comparisons) && explanation.comparisons.length === 1);
-  assert.ok(Array.isArray(explanation.diagrams) && explanation.diagrams.length === 1);
-
-  // ComparisonCell.unknown: 범위 내 명세 미발견·구현 미확인 동작에 빈 evidence와 구체적 unknown이 채워진다.
-  const table = explanation.comparisons[0];
-  const specRow = table.rows.find(r => r.label.includes('명세'));
-  assert.ok(specRow);
-  const orderSpecCell = specRow.cells.coffman_graham_in_layer_order;
-  assert.deepEqual(orderSpecCell.evidence, []);
-  assert.ok(typeof orderSpecCell.unknown === 'string' && orderSpecCell.unknown.includes('완료(complete)'));
-
-  const implRow = table.rows.find(r => r.label.includes('구현'));
-  assert.ok(implRow);
-  assert.deepEqual(implRow.cells.coffman_graham_in_layer_order.evidence, []);
-  assert.ok(implRow.cells.coffman_graham_in_layer_order.unknown.length > 0);
-
-  // FlowDiagram은 branch 종류이고 노드·간선 근거를 포함한다.
-  assert.equal(explanation.diagrams[0].kind, 'branch');
-  assert.ok(explanation.diagrams[0].edges.some(edge => edge.diverged === true));
-
-  // 코어 기계 검증 위반 0건
-  const allRecords = [...elkReviewInput.evidence, ...elkReviewInput.verifications];
-  const violations = validateExplanation({ explanation, records: allRecords });
-  assert.deepEqual(violations, []);
-
-  // UL-EXP-007 일관성 경고 0건 (인용 레코드 limits 반영 + complete 탐색 모순 없음)
-  const recordMap = new Map(allRecords.map(r => [r.id, r]));
-  const warnings = checkExplanationConsistency({
-    explanation,
-    recordsById: recordMap,
-    specificationSearches: elkReviewInput.specificationSearches,
-    implementationSearches: [],
-    links: elkReviewInput.links,
-  });
-  assert.deepEqual(warnings, []);
-});
-
 test('scaffoldExplanation: 단일 동작 선택, conformanceConflicts(against 포함), 빈 동작 및 미존재 behaviorId 오류를 처리한다', () => {
+  assert.equal(EXPLAINER_PACKAGE, '@unfold-lens/explainer');
   const commit = 'c'.repeat(40);
   const docRec = makeRecord({
     kind: 'doc',

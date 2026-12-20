@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { analysisView, applyAnalysisReview } from '@unfold-lens/core';
 import { scanAnalysis } from '@unfold-lens/app';
-import { LensStore, saveAnalysis, listAnalysisIds } from '@unfold-lens/store';
+import { saveAnalysis, listAnalysisIds } from '@unfold-lens/store';
 import { renderAnalysisHtml, renderAnalysisMarkdown, startExplorerServer } from '@unfold-lens/explorer';
 import { makeShipmentRepo } from './reconstruction-helpers.mjs';
 import { shipmentReview, shipmentReport2 } from './fixtures/reconstruction/shipment-review.mjs';
@@ -47,9 +47,7 @@ test('AT-13 HTML·Markdown은 계획과 판본을 유지하고 필터가 전체 
 
 test('AT-13·14 GET 결과·항목·현황판은 같은 결과를 읽고 HTTP 쓰기와 잘못된 주소를 거부한다', async t => {
   const { root, a1, v1 } = await prepared(t);
-  const store = new LensStore(root);
-  const options = { store, analysisRoot: root };
-  const server = await startExplorerServer(options);
+  const server = await startExplorerServer({ analysisRoot: root });
   t.after(() => server.close());
   const api = server.url + '/api/v1/results';
   const page = server.url + '/results/' + a1.id;
@@ -91,10 +89,17 @@ test('AT-13·14 GET 결과·항목·현황판은 같은 결과를 읽고 HTTP �
   assert.ok(!(await damaged.text()).includes('truncated'));
 });
 
-test('AT-14 기존 서버 구성은 결과 경로를 활성화하지 않는다', async t => {
-  const { root } = await makeShipmentRepo(t);
-  const server = await startExplorerServer({ store: new LensStore(root) });
+test('AT-14 · 루프백 이외의 주소를 거부하고 이전 커밋·비교 API를 노출하지 않는다', async t => {
+  const { root, a1 } = await prepared(t);
+  await assert.rejects(startExplorerServer({ analysisRoot: root, host: '0.0.0.0' }), /루프백/);
+  const server = await startExplorerServer({ analysisRoot: root });
   t.after(() => server.close());
-  assert.equal((await fetch(server.url + '/api/v1/results')).status, 404);
-  assert.equal((await fetch(server.url + '/results/wrong')).status, 404);
+  const api = server.url + '/api/v1/';
+  for (const path of ['commits', 'commits/' + a1.commit + '/view-model', 'diff?base=' + a1.commit + '&head=' + a1.commit]) {
+    const response = await fetch(api + path);
+    assert.equal(response.status, 404, path);
+    assert.equal((await response.json()).error.code, 'NOT_FOUND');
+  }
+  const index = await (await fetch(api + 'results')).json();
+  assert.ok(index.results.includes(a1.id));
 });

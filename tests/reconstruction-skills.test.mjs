@@ -10,23 +10,25 @@ import { shipmentReview } from './fixtures/reconstruction/shipment-review.mjs';
 async function examples(name) {
   const text = await readFile(new URL('../skills/' + name + '/SKILL.md', import.meta.url), 'utf8');
   assert.ok(text.startsWith('---\nname: ' + name + '\ndescription: '));
-  for (const match of text.matchAll(/```json\n([\s\S]*?)\n```/g)) JSON.parse(match[1]);
-  const [analysis, legacy] = text.split('## 1차 동작 자료를 사용하는 경우');
-  assert.match(legacy, /unfold-lens /);
-  assert.match(analysis, /읽기 전용/);
-  assert.match(analysis, /실행하지 않는다/);
+  assert.match(text, /읽기 전용/);
+  assert.match(text, /실행하지 않는다/);
+  assert.doesNotMatch(text, /1차 동작|analysis (?:attach|migrate)\b|unfold-lens (?!analysis\b)/);
   // 예시를 셸에 넘기지 않는다. 각 인자는 리터럴 또는 큰따옴표로 감싼 변수다.
-  const commands = [...analysis.matchAll(/^unfold-lens (.+)$/gm)].map(match => {
+  const commands = [...text.matchAll(/^unfold-lens (.+)$/gm)].map(match => {
     const tokens = match[1].split(' ');
     const parsed = parseCliArgs(tokens);
     assert.equal(parsed.command, 'analysis');
     assert.equal(parsed.global.json, true);
     assert.equal(parsed.global.nonInteractive, true);
     assert.equal(parsed.global.target, '"$PROJECT"');
+    if (parsed.payload.action === 'run') {
+      assert.equal(parsed.payload.format, 'tap');
+      assert.deepEqual(parsed.payload.args, ['node', '--test', '--test-reporter=tap', '"$TEST_FILE"']);
+    }
     return tokens;
   });
   return {
-    analysis,
+    analysis: text,
     actions: commands.map(tokens => tokens[1]),
     async execute(index, env) {
       const args = commands[index].map(token => {
@@ -37,7 +39,10 @@ async function examples(name) {
       });
       let stdout = '';
       let stderr = '';
-      const code = await runCli(args, { stdout: text => { stdout += text; }, stderr: text => { stderr += text; } });
+      const code = await runCli(args, {
+        stdout: text => { stdout += text; }, stderr: text => { stderr += text; },
+        signal: args[1] === 'serve' ? AbortSignal.abort() : undefined,
+      });
       assert.equal(code, 0, stderr);
       return JSON.parse(stdout);
     },
@@ -49,8 +54,8 @@ test('AT-13 네 스킬의 analysis 예시를 CLI로 실행하고 검토·설명�
   const review = await examples('unfold-lens-review');
   const explain = await examples('unfold-lens-explain');
   const compare = await examples('unfold-lens-compare');
-  assert.deepEqual(start.actions, ['list', 'show', 'scan']);
-  assert.deepEqual(review.actions, ['show', 'apply']);
+  assert.deepEqual(start.actions, ['list', 'show', 'scan', 'serve']);
+  assert.deepEqual(review.actions, ['show', 'apply', 'run']);
   assert.deepEqual(explain.actions, ['show', 'show']);
   assert.deepEqual(compare.actions, ['diff', 'show', 'show']);
   assert.match(review.analysis, /candidate/);
@@ -82,4 +87,12 @@ test('AT-13 네 스킬의 analysis 예시를 CLI로 실행하고 검토·설명�
   assert.deepEqual(diff.before.coverage, (await compare.execute(1, env)).evaluation.coverage);
   assert.deepEqual(diff.after.coverage, (await compare.execute(2, env)).evaluation.coverage);
   assert.deepEqual((await start.execute(0, env)).results, [env.BASE, env.RESULT].sort());
+  const server = await start.execute(3, env);
+  assert.equal(server.host, '127.0.0.1');
+  assert.deepEqual((await start.execute(0, env)).results, [env.BASE, env.RESULT].sort());
+  const executed = await review.execute(2, { ...env, RESULT: original.id, TEST_FILE: 'tests/order.test.ts' });
+  assert.equal(executed.parent, original.id);
+  assert.equal(executed.runs.length, 3);
+  assert.ok(executed.runs.every(r => r.status === 'passed'));
+  assert.ok(executed.runs.every(r => r.output.startsWith('ok ') && r.observed === undefined));
 });

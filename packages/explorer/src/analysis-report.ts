@@ -106,10 +106,10 @@ function reportTables(view: AnalysisView): Table[] {
       ref(p.itemId), p.method, p.execution === 'unknown' ? '수행 미확인' : term(p.execution), list(p.runIds),
       list(p.excluded.map(x => x.runId + ' · ' + term(x.reason))),
     ]));
-  add('runs', '수행 기록', ['ID', '절차', '판본', '환경과 조건', '기대값', '관찰값', '결과', '출처'],
+  add('runs', '수행 기록', ['ID', '절차', '판본', '환경과 조건', '기대값', '관찰값', '결과', '보고서 출력', '출처'],
     view.runs.map(r => [
       r.id, ref(r.itemId), r.commit, [r.environment, r.condition].filter(Boolean).join(' · '),
-      r.expected, r.observed, term(r.status), r.report + ' · 사건 ' + r.event,
+      r.expected, r.observed, term(r.status), r.output, r.report + ' · 사건 ' + r.event,
     ]));
   add('evidence', '증명 전제와 감사 범위', ['수행 ID', '전제', '남은 증명', '표본 / 모집단', '선정 방법', '근거'],
     e.evidence.map(v => [

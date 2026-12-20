@@ -1,6 +1,6 @@
 import { analysisView, type AnalysisView } from '@unfold-lens/core';
 import {
-  attachAnalysis, diffAnalysis, listAnalysisIds, migrateAnalysis, queryAnalysis, reviewAnalysisFile, scanAnalysis,
+  executeAnalysis, diffAnalysis, listAnalysisIds, queryAnalysis, reviewAnalysisFile, scanAnalysis,
 } from '@unfold-lens/app';
 import { renderAnalysisHtml, renderAnalysisMarkdown } from '@unfold-lens/explorer';
 import type { AnalysisAction, GlobalCliOptions } from './parse.js';
@@ -37,6 +37,7 @@ function summary(view: AnalysisView): string {
   for (const run of view.runs) {
     lines.push('  ' + names.get(run.itemId) + ' · ' + run.report + ' 사건 ' + run.event +
       ' · ' + run.environment + ' · ' + run.status + ' · 관찰 ' + (run.observed ?? '미확인') +
+      (run.output ? ' · 출력 ' + run.output : '') +
       (run.commit === view.commit ? '' : ' (다른 판본)'));
   }
   if (view.plan) {
@@ -58,12 +59,11 @@ function summary(view: AnalysisView): string {
         ? meter.numerator + '/' + meter.denominator : meter.denominator === 0 ? '대상 없음' : '분모 미확인'));
     }
   }
-  if (view.legacy) lines.push('1차 원본 처리 내역 ' + view.legacy.mapping.length + '건');
   for (const limit of view.scope.limits) lines.push('조사 한계 · ' + limit);
   return lines.join('\n') + '\n';
 }
 
-export async function runAnalysisCommand(root: string, global: GlobalCliOptions, payload: AnalysisAction) {
+export async function runAnalysisCommand(root: string, global: GlobalCliOptions, payload: Exclude<AnalysisAction, { action: 'serve' }>) {
   let view: AnalysisView;
   switch (payload.action) {
     case 'list': {
@@ -85,14 +85,11 @@ export async function runAnalysisCommand(root: string, global: GlobalCliOptions,
     case 'scan':
       view = analysisView(await scanAnalysis(root, global.commit, payload.base));
       break;
-    case 'migrate':
-      view = analysisView(await migrateAnalysis(root, payload.input));
-      break;
     case 'apply':
       view = analysisView(await reviewAnalysisFile(root, payload.result, payload.input));
       break;
-    case 'attach':
-      view = analysisView(await attachAnalysis(root, payload.result, payload.input));
+    case 'run':
+      view = analysisView(await executeAnalysis(root, payload.result, payload.format, payload.args, payload.timeoutMs));
       break;
     case 'show': {
       view = await queryAnalysis(root, payload.result, payload.item, payload.find);
@@ -104,7 +101,23 @@ export async function runAnalysisCommand(root: string, global: GlobalCliOptions,
     }
   }
   if (global.json) return formatJson(view);
-  if (payload.action === 'scan' && view.items.length > 100) {
+  if (payload.action === 'run') {
+    // 새 보고서의 사건은 기존 수행 뒤에 함께 추가된다. 지난 보고서를 다시 집계하지 않는다.
+    const report = view.runs.at(-1)!.report;
+    const events = view.runs.filter(r => r.report === report);
+    const names = new Map(view.items.map(item => [item.id, item.externalId ?? item.name]));
+    const count = { passed: 0, failed: 0, skipped: 0, error: 0 };
+    for (const event of events) count[event.status]++;
+    const labels = { passed: '통과', failed: '실패', skipped: '건너뜀', error: '조사 오류' };
+    return [
+      '분석 결과 ' + view.id, report,
+      '통과 ' + count.passed + ' · 실패 ' + count.failed + ' · 건너뜀 ' + count.skipped + ' · 조사 오류 ' + count.error,
+      ...events.map(r => [labels[r.status], names.get(r.itemId), r.event, r.output].join(' · ')),
+      ...view.scope.limits.filter(limit => limit.startsWith(report)),
+      '항목 조회  unfold-lens analysis show --result ' + view.id + ' --find <검색어>',
+    ].join('\n') + '\n';
+  }
+  if (payload.action !== 'show' && view.items.length > 100) {
     return '분석 결과 ' + view.id + '\n커밋 ' + view.commit + '\n항목 ' + view.items.length +
       '개 · 관계 ' + view.relations.length + '개 · 제외 파일 ' + view.scope.excluded.length +
       '개\n조회  unfold-lens analysis show --result ' + view.id + ' --find <검색어>\n';

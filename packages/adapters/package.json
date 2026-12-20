@@ -29,6 +29,9 @@
     "dist"
   ],
   "dependencies": {
+    "@lezer/common": "1.5.7",
+    "@lezer/python": "1.1.22",
+    "@lezer/rust": "1.0.3",
     "@unfold-lens/core": "0.1.0",
     "@unfold-lens/plugin-sdk": "0.1.0",
     "@unfold-lens/store": "0.1.0",

@@ -25,7 +25,7 @@ const base = { commit, behaviors: [behavior], evidence: [spec, code, run],
   verifications: [], links: [], specificationSearches: [] };
 
 test('탐색 미완료와 범위 내 명세 미발견을 구분한다', () => {
-  const search = { behaviorId: behavior.id, planned: ['README.md', 'doc/'],
+  const search = { behaviorId: behavior.id, planned: ['README.md', 'docs/'],
     inspected: ['README.md'], state: 'partial' };
   const status = (...searches) => reviewBehaviors({ ...base, specificationSearches: searches }).behaviors[0].specification;
   assert.equal(status(), 'unknown');

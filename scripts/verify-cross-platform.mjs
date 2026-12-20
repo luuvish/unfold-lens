@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractProgram } from '@unfold-lens/adapters';
 import {
   canonicalJson,
   normalizePosixRelativePath,
@@ -25,9 +25,8 @@ export const SYNTHETIC_COMMIT = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
  * macOS, Linux, Windows (`amd64`/`arm64`) 전 환경에서 동일한 입력에 대해 바이트 단위로 일치해야 한다.
  */
 export const GOLDEN_DIGESTS = Object.freeze({
-  elkReviewCanonicalSha256: '1e1451e0d229619f01e0b94dd4954433ea73144e4d9ec70267c0ad44b73d0742',
-  elkRecordIdsSha256: 'a0a8d66097e5a686155242fde8654c3f485a7a21f9ebdbfdfa34eab41168cef5',
-  syntheticNormalizedRecordsSha256: 'eb993c1007ce545c76204076c86656ab749a0ecf5b4e1f0e417f782a5fe1f235',
+  extractionCanonicalSha256: 'b6c6617b8db6b72ef6c97bd71a0713cdc18aec15ff72e28330eac7bada1dafbf',
+  syntheticNormalizedRecordsSha256: '178918476f86c23a0d29936c966bcac31a65de13900b19fef24f5cdc58337cd7',
   filteredEnvCanonicalSha256: 'cc211fca065ed4592beb2007da7926f4b9ae99242ee0e47448d36315d2298e01',
 });
 
@@ -200,29 +199,28 @@ function buildSyntheticBundle(raw) {
   const records = [...evidence, ...verifications];
   return {
     filteredEnv,
-    recordIds: records.map(rec => rec.id),
+    recordIds: records.map(rec => verifyRecordId(rec)),
     records,
     review,
   };
 }
 
-/**
- * `examples/elk-rs-layered/review-input.json`과 Windows/POSIX 합성 레코드에 대한
- * 결정적 SHA-256 다이제스트와 정규화 스냅샷을 계산한다.
- */
-export function computeCrossPlatformDigests(rootDir) {
-  const elkInputPath = join(resolve(rootDir), 'examples', 'elk-rs-layered', 'review-input.json');
-  const elkInput = JSON.parse(readFileSync(elkInputPath, 'utf8'));
-  const elkReview = reviewBehaviors(elkInput);
-  const elkReviewCanonical = canonicalJson(elkReview);
-  const elkReviewCanonicalSha256 = sha256Hex(elkReviewCanonical);
-
-  const allElkRecords = [...elkInput.evidence, ...elkInput.verifications];
-  const elkRecordIds = allElkRecords.map(rec => verifyRecordId(rec));
-  const elkRecordIdsSha256 = sha256Hex(canonicalJson(elkRecordIds));
+/** 파일 순서와 호스트의 경로 구분자가 달라져도 동일한 원본 키와 관계를 추출해야 한다. */
+export function computeCrossPlatformDigests() {
+  const samples = [
+    { path: 'docs/rules.md', text: '# 규칙\nREQ-1: 값은 0 이상이다.' },
+    { path: 'src/check.ts', text: 'export function valid(x: number) { return x >= 0; }' },
+    { path: 'src/lib.rs', text: 'pub fn valid(n: i32) -> bool { n >= 0 }\n#[test]\nfn zero() { assert!(valid(0)); }' },
+    { path: 'tests/test_check.py', text: 'def valid(n):\n    return n >= 0\n\ndef test_zero():\n    assert valid(0)\n' },
+    { path: 'Proof/Check.lean', text: 'def valid (n : Nat) := n ≥ 0\ntheorem zero_valid : valid 0 := Nat.le_refl 0\n' },
+  ];
+  const extraction = extractProgram(samples);
+  const reversed = extractProgram(samples.toReversed().map(({ path, text }) => ({
+    text, path: assertSafeRelativePosixPath(path.replaceAll('/', '\\')),
+  })));
 
   const windowsBundle = buildSyntheticBundle({
-    docPath: '.\\doc\\spec\\\\06-incremental-and-safety.md',
+    docPath: '.\\docs\\spec\\\\06-incremental-and-safety.md',
     codePath: 'a\\b\\c.ts',
     testScriptPath: 'tests\\cross-platform.test.mjs',
     runDir: `runs\\${SYNTHETIC_COMMIT}\\cross-platform-smoke\\20261220T000000Z`,
@@ -245,7 +243,7 @@ export function computeCrossPlatformDigests(rootDir) {
   });
 
   const posixBundle = buildSyntheticBundle({
-    docPath: 'doc/spec/06-incremental-and-safety.md',
+    docPath: 'docs/spec/06-incremental-and-safety.md',
     codePath: 'a/b/c.ts',
     testScriptPath: 'tests/cross-platform.test.mjs',
     runDir: `runs/${SYNTHETIC_COMMIT}/cross-platform-smoke/20261220T000000Z`,
@@ -282,8 +280,8 @@ export function computeCrossPlatformDigests(rootDir) {
   const posixFilteredEnvCanonical = canonicalJson(posixBundle.filteredEnv);
 
   return {
-    elkRecordCount: allElkRecords.length,
-    elkIssuesCount: elkReview.issues.length,
+    extraction,
+    extractionMatches: canonicalJson(extraction) === canonicalJson(reversed),
     syntheticRecordCount: posixBundle.records.length,
     syntheticIssuesCount: posixBundle.review.issues.length,
     windowsMatchesPosixPayload: windowsPayloadCanonical === posixPayloadCanonical,
@@ -291,8 +289,7 @@ export function computeCrossPlatformDigests(rootDir) {
     windowsBundle,
     posixBundle,
     digests: {
-      elkReviewCanonicalSha256,
-      elkRecordIdsSha256,
+      extractionCanonicalSha256: sha256Hex(canonicalJson(extraction)),
       syntheticNormalizedRecordsSha256: sha256Hex(posixPayloadCanonical),
       filteredEnvCanonicalSha256: sha256Hex(posixFilteredEnvCanonical),
     },
@@ -302,12 +299,12 @@ export function computeCrossPlatformDigests(rootDir) {
 /**
  * 골든 SHA-256 다이제스트와 Windows/POSIX 경로·환경 변수 정규화 일관성을 모두 검증한다 (`UL-ACC-002`).
  */
-export function verifyCrossPlatformDeterminism(rootDir) {
+export function verifyCrossPlatformDeterminism() {
   const violations = [];
-  const computed = computeCrossPlatformDigests(rootDir);
+  const computed = computeCrossPlatformDigests();
 
-  if (computed.elkIssuesCount !== 0) {
-    violations.push(`[elk-review] Expected 0 review issues, got ${computed.elkIssuesCount}`);
+  if (!computed.extractionMatches) {
+    violations.push('[analysis] 파일 순서와 경로 구분자에 따라 분석 항목 또는 관계가 달라졌습니다.');
   }
   if (computed.syntheticIssuesCount !== 0) {
     violations.push(`[synthetic-review] Expected 0 review issues, got ${computed.syntheticIssuesCount}`);
@@ -375,7 +372,7 @@ export function verifyCrossPlatformDeterminism(rootDir) {
     platform: process.platform,
     arch: process.arch,
     nodeVersion: process.version,
-    elkRecordCount: computed.elkRecordCount,
+    itemCount: computed.extraction.items.length,
     syntheticRecordCount: computed.syntheticRecordCount,
     digests: computed.digests,
     violations,
@@ -392,8 +389,7 @@ function isMainModule() {
 }
 
 if (isMainModule()) {
-  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const result = verifyCrossPlatformDeterminism(rootDir);
+  const result = verifyCrossPlatformDeterminism();
   if (!result.ok) {
     console.error(
       `Cross-platform determinism verification FAILED on ${result.platform}-${result.arch} (${result.nodeVersion}) with ${result.violations.length} violation(s):`,
@@ -404,7 +400,7 @@ if (isMainModule()) {
     process.exit(1);
   }
   console.log(
-    `verify:determinism OK (${result.platform}-${result.arch}, ${result.nodeVersion}; elk=${result.elkRecordCount} records, synthetic=${result.syntheticRecordCount} records)`,
+    `verify:determinism OK (${result.platform}-${result.arch}, ${result.nodeVersion}; items=${result.itemCount}, synthetic=${result.syntheticRecordCount} records)`,
   );
   for (const [name, digest] of Object.entries(result.digests)) {
     console.log(`  ${name}: ${digest}`);

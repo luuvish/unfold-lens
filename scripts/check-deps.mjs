@@ -4,7 +4,7 @@ import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * [doc/spec/01-system-architecture.md] 2절의 정적 의존성 허용 행렬.
+ * [docs/spec/01-system-architecture.md] 2절의 정적 의존성 허용 행렬.
  * - workspaceDeps: `dependencies` 및 실제 `import`에 허용되는 내부 워크스페이스 패키지 디렉터리 이름
  * - nodeBuiltins: `import`가 허용되는 `node:*` 표준 모듈 목록
  */

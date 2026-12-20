@@ -1,17 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   SCHEMA_VERSIONS,
   recordId,
   reviewBehaviors,
 } from '@unfold-lens/core';
-import { openLensStore } from '@unfold-lens/store';
-import { scaffoldExplanation } from '@unfold-lens/explainer';
 import {
   EXPLORER_PACKAGE,
   VIEW_MODEL_SCHEMA_VERSION,
@@ -22,33 +15,7 @@ import {
   renderStaticMarkdown,
   scanReportSecrets,
   specAnchorId,
-  startExplorerServer,
 } from '@unfold-lens/explorer';
-
-function runGit(cwd, ...args) {
-  return execFileSync('git', ['-C', cwd, '-c', 'core.quotepath=false', ...args], {
-    encoding: 'utf8',
-  }).trim();
-}
-
-function createTempGitRepo(t, files) {
-  const dir = mkdtempSync(join(tmpdir(), 'unfold-lens-explorer-test-'));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-  runGit(dir, 'init', '-b', 'main');
-  runGit(dir, 'config', 'user.email', 'test@unfold-lens.local');
-  runGit(dir, 'config', 'user.name', 'Unfold Lens Test');
-  for (const [relPath, content] of Object.entries(files)) {
-    const abs = join(dir, ...relPath.split('/'));
-    mkdirSync(join(abs, '..'), { recursive: true });
-    writeFileSync(abs, content);
-  }
-  runGit(dir, 'add', '.');
-  runGit(dir, 'commit', '-m', 'initial commit');
-  const commit = runGit(dir, 'rev-parse', 'HEAD');
-  return { dir, commit };
-}
 
 function makeRecord(body) {
   return { id: recordId(body), ...body };
@@ -61,96 +28,6 @@ const SAMPLE_ENV = {
   emulated: false,
   toolchains: { node: 'v24.0.0' },
 };
-
-const elkReviewInput = JSON.parse(
-  readFileSync(new URL('../examples/elk-rs-layered/review-input.json', import.meta.url), 'utf8'),
-);
-
-// ---------------------------------------------------------------------------
-// 1. buildViewModel — elk-rs-layered + 합성 conformanceConflicts + sharedCodeIds
-// ---------------------------------------------------------------------------
-
-test('buildViewModel: elk-rs-layered 데이터에서 4축 비병합 statusCounts, 4대 진입점, sharedCodeIds를 정확히 계산한다 (UL-UI-001 ~ UL-UI-004)', () => {
-  assert.equal(EXPLORER_PACKAGE, '@unfold-lens/explorer');
-
-  const review = reviewBehaviors(elkReviewInput);
-  const explanation = scaffoldExplanation(review);
-  const vm = buildViewModel({
-    review,
-    explanations: [explanation],
-    generatedAt: '2026-12-20T06:00:00Z',
-  });
-
-  assert.equal(vm.schemaVersion, VIEW_MODEL_SCHEMA_VERSION);
-  assert.equal(vm.commit, elkReviewInput.commit);
-  assert.equal(vm.generatedAt, '2026-12-20T06:00:00Z');
-
-  // 4축 비병합 statusCounts (단일 점수로 합치지 않음)
-  assert.deepEqual(vm.statusCounts, {
-    behaviorsTotal: 3,
-    specification: {
-      linked: 1,
-      unconfirmed: 1,
-      'not-found-in-scope': 1,
-      unknown: 0,
-    },
-    implementation: {
-      linked: 0,
-      unconfirmed: 2,
-      'not-found-in-scope': 0,
-      unknown: 1,
-    },
-    conformance: {
-      pass: 1,
-      fail: 0,
-      conflict: 0,
-      none: 2,
-    },
-    issuesCount: 0,
-  });
-
-  // 4대 진입점 검증
-  assert.ok(vm.entries.byFeature.some(g => g.id === 'coffman' && g.behaviorIds.length === 2));
-  assert.ok(vm.entries.byFeature.some(g => g.id === 'edge' && g.behaviorIds.length === 1));
-  assert.deepEqual(
-    vm.entries.byScenario.map(g => g.id),
-    [
-      'coffman-graham-in-layer-order',
-      'coffman-graham-layer-bound',
-      'edge-section-end-point-source-south',
-    ],
-  );
-  assert.equal(vm.entries.bySpecification.length, 2);
-  // 정방향(behaviors[].links)과 역방향(bySpecification[].links)이 동일 연결 객체를 공유한다.
-  for (const specEntry of vm.entries.bySpecification) {
-    for (const revLink of specEntry.links) {
-      const fwdBehavior = vm.behaviors.find(b => b.id === revLink.behaviorId);
-      assert.ok(fwdBehavior);
-      assert.ok(fwdBehavior.links.includes(revLink));
-    }
-  }
-  const outcomeIds = vm.entries.byQuestionOrOutcome.map(g => g.id);
-  assert.ok(outcomeIds.includes('conformance-pass'));
-  assert.ok(outcomeIds.includes('parity-or-test-only'));
-  assert.ok(outcomeIds.includes('spec-unconfirmed'));
-  assert.ok(outcomeIds.includes('spec-not-found-in-scope'));
-  assert.ok(outcomeIds.includes('impl-unconfirmed'));
-  assert.ok(outcomeIds.includes('impl-unknown'));
-
-  // sharedCodeIds: 3개 동작이 공유하는 테스트 파일 레코드만 공통 구현으로 분류된다.
-  const sharedFixtureTestId = 'ev_a6ae711a6ead776f0369f40042e5f6b97e892c7a24c8616d584e05beafb039b0';
-  const layererCodeId = 'ev_4fa1146b59beb1aa5ec3598b07aecbaa5de5823060668688fd361d5e603a359b';
-  assert.deepEqual(vm.sharedCodeIds, [sharedFixtureTestId]);
-  assert.equal(vm.evidenceIndex[sharedFixtureTestId].isSharedCode, true);
-  assert.equal(vm.evidenceIndex[sharedFixtureTestId].referencedByBehaviorIds.length, 3);
-  assert.equal(vm.evidenceIndex[layererCodeId].isSharedCode, false);
-
-  const boundView = vm.behaviors.find(b => b.id === 'coffman_graham_layer_bound');
-  assert.ok(boundView);
-  assert.ok(boundView.sharedCodeIds.includes(sharedFixtureTestId));
-  assert.ok(boundView.uniqueCodeIds.includes(layererCodeId));
-  assert.equal(boundView.conformanceSummary, 'none');
-});
 
 test('buildViewModel: 합성 conformanceConflicts, platform 보존, 계층 behaviorId(/), sharedCodeIds를 처리한다', () => {
   const commit = 'a'.repeat(40);
@@ -317,6 +194,8 @@ test('buildViewModel: 합성 conformanceConflicts, platform 보존, 계층 behav
     generatedAt: '2026-12-20T06:05:00Z',
   });
 
+  assert.equal(EXPLORER_PACKAGE, '@unfold-lens/explorer');
+  assert.equal(vm.schemaVersion, VIEW_MODEL_SCHEMA_VERSION);
   assert.deepEqual(vm.statusCounts.conformance, { pass: 0, fail: 0, conflict: 1, none: 1 });
   assert.deepEqual(vm.sharedCodeIds, [sharedHelper.id]);
   assert.equal(vm.entries.byFeature.length, 1);
@@ -324,86 +203,32 @@ test('buildViewModel: 합성 conformanceConflicts, platform 보존, 계층 behav
   assert.deepEqual(vm.entries.byFeature[0].behaviorIds, ['users/show', 'users/delete']);
   assert.equal(vm.entries.bySpecification[0].hasConflict, true);
   assert.ok(vm.entries.byQuestionOrOutcome.some(g => g.id === 'conformance-conflict'));
-});
 
-// ---------------------------------------------------------------------------
-// 2. renderStaticHtml & renderStaticMarkdown — XSS 이스케이프, 4축 분리, 접힘, 양방향 앵커
-// ---------------------------------------------------------------------------
-
-test('renderStaticHtml & renderStaticMarkdown: 4축 분리, parity vs conformance, 충돌, 공통 코드 접힘, 양방향 앵커, 스니펫 잘림 및 바이너리 요약을 출력한다', () => {
-  const review = reviewBehaviors(elkReviewInput);
-  const explanation = scaffoldExplanation(review);
-  const vm = buildViewModel({
-    review,
-    explanations: [explanation],
-    generatedAt: '2026-12-20T06:10:00Z',
-  });
-
-  const sharedCodeId = vm.sharedCodeIds[0];
-  const specId = vm.entries.bySpecification[0].specificationId;
-  const obsId = 'ev_bb1a3b6f0f14e233b8eb493617a3f67955a25a65ed4d20647afc82274a36bb6f';
-  const hugeLog = 'A'.repeat(5000);
-
+  // 같은 합성 자료로 양방향 앵커, 접힘, 잘림과 바이너리 요약도 대조한다.
   const snippets = {
-    [sharedCodeId]: 'fn layered_java_parity() { /* short snippet */ }',
-    [obsId]: {
-      recordId: obsId,
-      encoding: 'binary',
-      byteLength: 4096,
-      sha256: 'e'.repeat(64),
-    },
-    [specId]: hugeLog,
+    [docRec.id]: 'A'.repeat(5000),
+    [showImpl.id]: { recordId: showImpl.id, encoding: 'binary', byteLength: 4096, sha256: 'e'.repeat(64) },
   };
-
   const html = renderStaticHtml(vm, snippets, { maxSnippetChars: 200 });
   const md = renderStaticMarkdown(vm, snippets, { maxSnippetChars: 200 });
-
-  // 오프라인 자체 완결 HTML (외부 스크립트/스타일시트 로드 금지)
-  assert.match(html, /^<!DOCTYPE html>/);
   assert.ok(!/<script\s+[^>]*src=/i.test(html));
   assert.ok(!/<link\s+[^>]*rel=["']stylesheet["']/i.test(html));
-
-  // 4축 비병합 & parity vs conformance 분리 표기
-  assert.ok(html.includes('명세 연결 (specification)'));
-  assert.ok(html.includes('구현 연결 (implementation)'));
-  assert.ok(html.includes('명세 부합 (conformance)'));
-  assert.ok(html.includes('테스트·기준값 판정 (verifications — test / parity, 명세 부합과 별개)'));
-  assert.ok(md.includes('명세·구현 연결 축'));
-  assert.ok(md.includes('명세 부합 축 (conformance)'));
-  assert.ok(md.includes('테스트·기준값 판정 (verifications — test / parity, 명세 부합과 별개)'));
-
-  // 공통 구현 코드 기본 접힘 (<details>) (UL-UI-004)
   assert.ok(html.includes('<details class="shared-code" data-shared-code="true">'));
-  assert.ok(!html.includes('<details class="shared-code" data-shared-code="true" open'));
-  assert.ok(md.includes('<details>'));
   assert.ok(md.includes('공통 구현 코드 및 공유 연결'));
-
-  // 양방향 앵커 링크 (#behavior-... ↔ #spec-... ↔ #evidence-...)
-  const southAnchor = behaviorAnchorId('edge_section_end_point_source_south');
-  const specAnchor = specAnchorId(specId);
-  const sharedAnchor = evidenceAnchorId(sharedCodeId);
-  assert.ok(html.includes(`id="${southAnchor}"`));
-  assert.ok(html.includes(`href="#${southAnchor}"`));
-  assert.ok(html.includes(`id="${specAnchor}"`));
-  assert.ok(html.includes(`href="#${specAnchor}"`));
-  assert.ok(html.includes(`id="${sharedAnchor}"`));
-  assert.ok(html.includes(`href="#${sharedAnchor}"`));
-
-  assert.ok(md.includes(`<a id="${southAnchor}"></a>`));
-  assert.ok(md.includes(`(#${southAnchor})`));
-  assert.ok(md.includes(`<a id="${specAnchor}"></a>`));
-  assert.ok(md.includes(`(#${specAnchor})`));
-  assert.ok(md.includes(`<a id="${sharedAnchor}"></a>`));
-  assert.ok(md.includes(`(#${sharedAnchor})`));
-
-  // 대용량 스니펫 비인라인(잘림) 및 바이너리 메타 요약
+  for (const anchor of [behaviorAnchorId('users/show'), specAnchorId(docRec.id), evidenceAnchorId(sharedHelper.id)]) {
+    assert.ok(html.includes(`id="${anchor}"`));
+    assert.ok(html.includes(`href="#${anchor}"`));
+    assert.ok(md.includes(`<a id="${anchor}"></a>`));
+    assert.ok(md.includes(`(#${anchor})`));
+  }
   assert.ok(!html.includes('A'.repeat(500)));
   assert.ok(!md.includes('A'.repeat(500)));
   assert.ok(html.includes('일부 구간만 인용됨'));
   assert.ok(html.includes('byteLength=<code>4096</code>'));
   assert.ok(md.includes('4096'));
+});
 
-  // 비밀 패턴 경고 검사 헬퍼 동작 확인 (UL-SAFE-002)
+test('리포트의 비밀 패턴을 경고한다 (UL-SAFE-002)', () => {
   const secretWarnings = scanReportSecrets('token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234', 'report.html');
   assert.equal(secretWarnings.length, 1);
   assert.equal(secretWarnings[0].kind, 'github-pat');
@@ -571,382 +396,6 @@ test('renderStaticHtml & renderStaticMarkdown: 악의적 XSS 페이로드(<scrip
   assert.ok(!md.includes('<img src=x onerror=alert(1)>'), 'Markdown must escape raw <img> tags');
   assert.ok(md.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(md.includes('명세 부합 판정 충돌'));
-});
-
-// ---------------------------------------------------------------------------
-// 3. startExplorerServer — 127.0.0.1:0, 6개 /api/v1 GET, 405, 바이너리 슬라이스, URL-encoded /
-// ---------------------------------------------------------------------------
-
-test('startExplorerServer: 127.0.0.1 임시 포트에서 6개 /api/v1 GET, 405 읽기 전용, 바이너리 슬라이스, URL 인코딩 behaviorId(/), 400/404/501을 검증한다 (UL-UI-005 ~ UL-UI-007, UL-ACC-005)', async t => {
-  const binaryContent = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0xff]);
-  const binarySha256 = createHash('sha256').update(binaryContent).digest('hex');
-
-  const { dir, commit } = createTempGitRepo(t, {
-    'src/users/show.ts': 'export function showUser(id: number) {\n  if (id <= 0) return 404;\n  return 200;\n}\n',
-    'docs/users.md': '# Users API\nGET /users/:id returns 404 when id <= 0.\n',
-    'assets/logo.bin': binaryContent,
-  });
-
-  const store = openLensStore(dir);
-  await store.init();
-
-  const codeRec = makeRecord({
-    kind: 'code',
-    commit,
-    at: { path: 'src/users/show.ts', lines: [2, 3], symbol: 'showUser' },
-    limits: ['정적 범위 조회'],
-  });
-  const binaryCodeRec = makeRecord({
-    kind: 'code',
-    commit,
-    at: { path: 'assets/logo.bin' },
-    limits: ['바이너리 에셋 파일'],
-  });
-  const docRec = makeRecord({
-    kind: 'doc',
-    commit,
-    at: { path: 'docs/users.md', lines: [1, 2], specId: 'USERS-404' },
-    limits: [],
-  });
-
-  const runRelDir = `runs/${commit}/show-404/20261220T050000Z`;
-  const runAbsDir = join(dir, '.unfold-lens', ...runRelDir.split('/'), 'process');
-  mkdirSync(runAbsDir, { recursive: true });
-  writeFileSync(
-    join(runAbsDir, 'stdout'),
-    JSON.stringify({ status: 404, detail: 'user not found', padding: 'x'.repeat(200) }),
-  );
-  const binArtifactContent = Buffer.from([0x00, 0xde, 0xad, 0xbe, 0xef, 0x00, 0x42]);
-  const binArtifactSha256 = createHash('sha256').update(binArtifactContent).digest('hex');
-  writeFileSync(join(runAbsDir, 'trace.bin'), binArtifactContent);
-
-  const runRec = makeRecord({
-    kind: 'run',
-    commit,
-    at: {
-      tool: 'node',
-      version: '24.0.0',
-      command: ['node', 'run-show.js'],
-      exitCode: 0,
-      startedAt: '2026-12-20T05:00:00Z',
-      directory: runRelDir,
-      scenario: 'show-404',
-      env: {},
-      environment: SAMPLE_ENV,
-    },
-    limits: ['단일 요청 시나리오'],
-  });
-  const obsRec = makeRecord({
-    kind: 'observation',
-    commit,
-    from: runRec.id,
-    at: { file: 'process/stdout', pointer: '/status' },
-    limits: ['JSON 상태 코드 필드만 관찰'],
-  });
-  const binaryObsRec = makeRecord({
-    kind: 'observation',
-    commit,
-    from: runRec.id,
-    at: { file: 'process/trace.bin', signal: 'clk', timeRange: [0, 10], timeUnit: 'ns' },
-    limits: ['바이너리 파형 파일'],
-  });
-  const verdictRec = makeRecord({
-    kind: 'verdict',
-    commit,
-    from: runRec.id,
-    criterion: { kind: 'specification', specificationId: docRec.id },
-    condition: 'id=-1',
-    evidenceIds: [obsRec.id],
-    platform: 'linux-amd64',
-    outcome: 'pass',
-    limits: [],
-  });
-
-  for (const rec of [codeRec, binaryCodeRec, docRec, runRec, obsRec, binaryObsRec, verdictRec]) {
-    await store.putRecord(rec);
-  }
-
-  await store.applyAnnotations(commit, {
-    behaviors: [{ id: 'users/show', label: '사용자 단건 조회' }],
-    links: [
-      {
-        id: 'users/show:spec',
-        behaviorId: 'users/show',
-        kind: 'specification',
-        targetId: docRec.id,
-        confidence: 'confirmed',
-        evidenceIds: [docRec.id],
-        reason: '명세 연결',
-      },
-      {
-        id: 'users/show:impl',
-        behaviorId: 'users/show',
-        kind: 'implementation',
-        targetId: codeRec.id,
-        confidence: 'confirmed',
-        evidenceIds: [codeRec.id],
-        reason: '구현 연결',
-      },
-      {
-        id: 'users/show:obs',
-        behaviorId: 'users/show',
-        kind: 'observation',
-        targetId: obsRec.id,
-        confidence: 'confirmed',
-        evidenceIds: [obsRec.id],
-        reason: '404 관찰',
-      },
-      {
-        id: 'users/show:verdict',
-        behaviorId: 'users/show',
-        kind: 'verification',
-        targetId: verdictRec.id,
-        confidence: 'confirmed',
-        evidenceIds: [obsRec.id],
-        reason: '명세 부합',
-      },
-    ],
-  });
-
-  await store.saveExplanation(commit, 'users-show', {
-    schemaVersion: SCHEMA_VERSIONS.EXPLANATION,
-    title: 'users/show 설명',
-    commit,
-    behaviorIds: ['users/show'],
-    sentences: [
-      {
-        text: 'id=-1 요청이 404를 반환했다.',
-        evidence: [
-          { id: obsRec.id, basis: 'run' },
-          { id: verdictRec.id, basis: 'verdict' },
-        ],
-        unknown: 'JSON 상태 코드 필드만 관찰했다.',
-      },
-    ],
-  });
-
-  // 1) diffProvider 없는 기본 서버 (127.0.0.1:0)
-  const serverNoDiff = await startExplorerServer({ store });
-  t.after(async () => {
-    await serverNoDiff.close();
-  });
-
-  assert.equal(serverNoDiff.host, '127.0.0.1');
-  assert.ok(serverNoDiff.port > 0);
-  const baseUrl = serverNoDiff.url;
-
-  // Endpoint 1: GET /api/v1/commits
-  {
-    const res = await fetch(`${baseUrl}/api/v1/commits`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.commits.length, 1);
-    assert.deepEqual(body.commits[0], {
-      commit,
-      recordsCount: 7,
-      behaviorsCount: 1,
-      explanationsCount: 1,
-    });
-  }
-
-  // Endpoint 2: GET /api/v1/commits/:commit/view-model
-  {
-    const res = await fetch(`${baseUrl}/api/v1/commits/${commit}/view-model`);
-    assert.equal(res.status, 200);
-    const vm = await res.json();
-    assert.equal(vm.schemaVersion, VIEW_MODEL_SCHEMA_VERSION);
-    assert.equal(vm.commit, commit);
-    assert.equal(vm.statusCounts.behaviorsTotal, 1);
-    assert.equal(vm.statusCounts.conformance.pass, 1);
-    assert.equal(vm.explanations.length, 1);
-  }
-
-  // Endpoint 3: GET /api/v1/commits/:commit/behaviors/:behaviorId (URL-encoded `%2F` 및 일반 `/`)
-  {
-    const resEncoded = await fetch(`${baseUrl}/api/v1/commits/${commit}/behaviors/users%2Fshow`);
-    assert.equal(resEncoded.status, 200);
-    const detail = await resEncoded.json();
-    assert.equal(detail.commit, commit);
-    assert.equal(detail.behavior.id, 'users/show');
-    assert.equal(detail.explanations.length, 1);
-    assert.ok(detail.evidence[codeRec.id]);
-
-    const resMultiSeg = await fetch(`${baseUrl}/api/v1/commits/${commit}/behaviors/users/show`);
-    assert.equal(resMultiSeg.status, 200);
-    const detail2 = await resMultiSeg.json();
-    assert.equal(detail2.behavior.id, 'users/show');
-  }
-
-  // Endpoint 4: GET /api/v1/commits/:commit/specifications/:docId
-  {
-    const res = await fetch(`${baseUrl}/api/v1/commits/${commit}/specifications/${docRec.id}`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.specification.specificationId, docRec.id);
-    assert.deepEqual(body.specification.behaviorIds, ['users/show']);
-    assert.equal(body.behaviors.length, 1);
-    assert.equal(body.behaviors[0].id, 'users/show');
-  }
-
-  // Endpoint 5: GET /api/v1/commits/:commit/evidence/:recordId/slice (텍스트 줄, JSON pointer, 바이너리)
-  {
-    const codeSliceRes = await fetch(
-      `${baseUrl}/api/v1/commits/${commit}/evidence/${codeRec.id}/slice`,
-    );
-    assert.equal(codeSliceRes.status, 200);
-    const codeSlice = await codeSliceRes.json();
-    assert.equal(codeSlice.encoding, 'utf8');
-    assert.deepEqual(codeSlice.lines, [2, 3]);
-    assert.equal(codeSlice.text, '  if (id <= 0) return 404;\n  return 200;');
-    assert.deepEqual(codeSlice.limits, ['정적 범위 조회']);
-
-    const obsSliceRes = await fetch(
-      `${baseUrl}/api/v1/commits/${commit}/evidence/${obsRec.id}/slice`,
-    );
-    assert.equal(obsSliceRes.status, 200);
-    const obsSlice = await obsSliceRes.json();
-    assert.equal(obsSlice.encoding, 'utf8');
-    assert.equal(obsSlice.locator, 'pointer');
-    assert.equal(obsSlice.value, 404);
-
-    // 바이너리 파일 슬라이스(저장소 파일 + 실행 산출물)는 강제 텍스트 디코딩 대신 { encoding: 'binary', byteLength, sha256 } 반환
-    const binSliceRes = await fetch(
-      `${baseUrl}/api/v1/commits/${commit}/evidence/${binaryCodeRec.id}/slice`,
-    );
-    assert.equal(binSliceRes.status, 200);
-    const binSlice = await binSliceRes.json();
-    assert.equal(binSlice.encoding, 'binary');
-    assert.equal(binSlice.byteLength, binaryContent.byteLength);
-    assert.equal(binSlice.sha256, binarySha256);
-    assert.equal(binSlice.text, undefined);
-
-    const binObsSliceRes = await fetch(
-      `${baseUrl}/api/v1/commits/${commit}/evidence/${binaryObsRec.id}/slice`,
-    );
-    assert.equal(binObsSliceRes.status, 200);
-    const binObsSlice = await binObsSliceRes.json();
-    assert.equal(binObsSlice.encoding, 'binary');
-    assert.equal(binObsSlice.byteLength, binArtifactContent.byteLength);
-    assert.equal(binObsSlice.sha256, binArtifactSha256);
-
-    // run stdout 구간 미리보기 maxBytes 제한
-    const runTruncRes = await fetch(
-      `${baseUrl}/api/v1/commits/${commit}/evidence/${runRec.id}/slice?maxBytes=16`,
-    );
-    assert.equal(runTruncRes.status, 200);
-    const runTrunc = await runTruncRes.json();
-    assert.equal(runTrunc.encoding, 'utf8');
-    assert.equal(runTrunc.truncated, true);
-    assert.ok(Buffer.byteLength(runTrunc.text, 'utf8') <= 16);
-
-    // 잘못된 maxBytes -> 400
-    const badMaxRes = await fetch(
-      `${baseUrl}/api/v1/commits/${commit}/evidence/${codeRec.id}/slice?maxBytes=abc`,
-    );
-    assert.equal(badMaxRes.status, 400);
-  }
-
-  // Endpoint 6: diffProvider 미설정 시 501, 잘못된 쿼리 파라미터 시 400
-  {
-    const otherCommit = 'd'.repeat(40);
-    const res501 = await fetch(`${baseUrl}/api/v1/diff?base=${commit}&head=${otherCommit}`);
-    assert.equal(res501.status, 501);
-    const body501 = await res501.json();
-    assert.equal(body501.error.code, 'DIFF_PROVIDER_NOT_CONFIGURED');
-
-    const res400Missing = await fetch(`${baseUrl}/api/v1/diff`);
-    assert.equal(res400Missing.status, 400);
-
-    const res400Mixed = await fetch(
-      `${baseUrl}/api/v1/diff?base=${commit}&head=${otherCommit}&commit=${commit}&platforms=a,b`,
-    );
-    assert.equal(res400Mixed.status, 400);
-  }
-
-  // 읽기 전용 메서드 강제: POST / PUT / DELETE / PATCH -> 405 + Allow: GET
-  for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
-    const res = await fetch(`${baseUrl}/api/v1/commits`, { method });
-    assert.equal(res.status, 405, `${method} must be rejected with 405`);
-    assert.equal(res.headers.get('allow'), 'GET');
-    const body = await res.json();
-    assert.equal(body.error.code, 'METHOD_NOT_ALLOWED');
-  }
-
-  // 404 & 400 에러 응답 검증
-  {
-    const unknownCommit = 'e'.repeat(40);
-    const rCommit404 = await fetch(`${baseUrl}/api/v1/commits/${unknownCommit}/view-model`);
-    assert.equal(rCommit404.status, 404);
-
-    const rCommit400 = await fetch(`${baseUrl}/api/v1/commits/not-a-sha/view-model`);
-    assert.equal(rCommit400.status, 400);
-
-    const rBeh404 = await fetch(`${baseUrl}/api/v1/commits/${commit}/behaviors/users%2Fmissing`);
-    assert.equal(rBeh404.status, 404);
-
-    const rBeh400 = await fetch(`${baseUrl}/api/v1/commits/${commit}/behaviors/BAD!SLUG`);
-    assert.equal(rBeh400.status, 400);
-
-    const rSpec404 = await fetch(`${baseUrl}/api/v1/commits/${commit}/specifications/ev_${'0'.repeat(64)}`);
-    assert.equal(rSpec404.status, 404);
-
-    const rRec404 = await fetch(`${baseUrl}/api/v1/commits/${commit}/evidence/ev_${'0'.repeat(64)}/slice`);
-    assert.equal(rRec404.status, 404);
-
-    const rTraversal400 = await fetch(`${baseUrl}/api/v1/commits/${commit}/evidence/..%2Fsecret/slice`);
-    assert.equal(rTraversal400.status, 400);
-
-    const rUnknownRoute = await fetch(`${baseUrl}/api/v1/nonexistent`);
-    assert.equal(rUnknownRoute.status, 404);
-  }
-
-  // 2) diffProvider 주입 서버 검증 (commit 모드 + platform 모드)
-  const receivedDiffRequests = [];
-  const serverWithDiff = await startExplorerServer({
-    store,
-    diffProvider: async req => {
-      receivedDiffRequests.push(req);
-      return {
-        schemaVersion: 'unfold-lens/diff/1',
-        ...req,
-      };
-    },
-  });
-  t.after(async () => {
-    await serverWithDiff.close();
-  });
-
-  const headCommit = '1'.repeat(40);
-  const commitDiffRes = await fetch(
-    `${serverWithDiff.url}/api/v1/diff?base=${commit}&head=${headCommit}`,
-  );
-  assert.equal(commitDiffRes.status, 200);
-  const commitDiffBody = await commitDiffRes.json();
-  assert.deepEqual(commitDiffBody, {
-    schemaVersion: 'unfold-lens/diff/1',
-    mode: 'commit',
-    baseCommit: commit,
-    headCommit,
-  });
-
-  const platformDiffRes = await fetch(
-    `${serverWithDiff.url}/api/v1/diff?commit=${commit}&platforms=linux-amd64,darwin-arm64`,
-  );
-  assert.equal(platformDiffRes.status, 200);
-  const platformDiffBody = await platformDiffRes.json();
-  assert.deepEqual(platformDiffBody, {
-    schemaVersion: 'unfold-lens/diff/1',
-    mode: 'platform',
-    commit,
-    platforms: ['linux-amd64', 'darwin-arm64'],
-  });
-  assert.equal(receivedDiffRequests.length, 2);
-
-  // 단일 플랫폼만 전달하면 400
-  const badPlatformRes = await fetch(
-    `${serverWithDiff.url}/api/v1/diff?commit=${commit}&platforms=linux-amd64`,
-  );
-  assert.equal(badPlatformRes.status, 400);
 });
 
 test('renderStaticHtml/Markdown: 대량 미연결 정적 code 레코드는 기본 생략(요약 안내)하고 includeUnreferencedEvidence=true로 전체 출력한다', () => {

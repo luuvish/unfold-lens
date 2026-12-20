@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
   CorruptionError,
   SCHEMA_VERSIONS,
@@ -109,7 +108,7 @@ test('8종 레코드 스키마 검증과 verifyId CorruptionError 검사가 동�
   });
   const docInternal = makeRecord({
     kind: 'doc', commit, limits: [],
-    at: { path: 'doc/spec/01.md', lines: [1, 5], specId: 'UL-ARCH-001', specRevision: 1 },
+    at: { path: 'docs/spec/01.md', lines: [1, 5], specId: 'UL-ARCH-001', specRevision: 1 },
   });
   const docExternal = makeRecord({
     kind: 'doc', commit, limits: [],
@@ -178,11 +177,13 @@ test('8종 레코드 스키마 검증과 verifyId CorruptionError 검사가 동�
   })), SchemaError);
 });
 
-test('ReviewInput(기존 elk-rs 예제 포함), EnvConfigFile, ScenarioFile, ImportManifest, ExplanationFile, reviews/* 파일을 검증한다', () => {
-  const elkInput = JSON.parse(
-    readFileSync(new URL('../examples/elk-rs-layered/review-input.json', import.meta.url), 'utf8'),
-  );
-  assert.equal(validateReviewInput(elkInput).commit, elkInput.commit);
+test('ReviewInput, EnvConfigFile, ScenarioFile, ImportManifest, ExplanationFile, reviews/* 파일을 검증한다', () => {
+  const input = {
+    commit, behaviors: [], links: [], evidence: [], verifications: [],
+    implementationSearches: [], specificationSearches: [],
+  };
+  assert.equal(validateReviewInput(input).commit, commit);
+  assert.throws(() => validateReviewInput({ ...input, commit: 'bad' }), SchemaError);
 
   const envConfig = {
     schemaVersion: SCHEMA_VERSIONS.ENV_CONFIG,

@@ -68,7 +68,7 @@ export function applyAnalysisReview(base: AnalysisSnapshot, input: unknown): Ana
   }
   const runs = new Map(base.runs.map(run => [run.id, run]));
   for (const entry of entries(patch.runs, [
-    'id', 'itemId', 'commit', 'environment', 'report', 'event', 'status', 'expected', 'observed', 'condition',
+    'id', 'itemId', 'commit', 'environment', 'report', 'event', 'status', 'expected', 'observed', 'output', 'condition',
   ])) {
     const id = required(entry.id);
     const existing = runs.get(id);
@@ -111,11 +111,6 @@ export function selectAnalysis(snapshot: AnalysisSnapshot, itemId?: string, find
     return { ...subset(snapshot, ids, snapshot.relations.filter(r => ids.has(r.from) && ids.has(r.to))), find };
   }
   if (!itemId) return snapshot;
-  if (snapshot.legacy && !snapshot.items.some(item => item.id === itemId)) {
-    const ids = new Set(snapshot.legacy.mapping.filter(row => row.originalId === itemId).flatMap(row => row.itemIds));
-    assertAnalysis(ids.size === 1, '기존 ID를 하나의 항목으로 대응할 수 없습니다.');
-    itemId = [...ids][0];
-  }
   const selected = snapshot.items.find(item => item.id === itemId);
   assertAnalysis(selected, '이 결과에 해당 항목이 없습니다.');
   const relations = snapshot.relations.filter(link => link.from === itemId || link.to === itemId);

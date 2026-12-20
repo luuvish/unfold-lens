@@ -15,7 +15,7 @@
     "check:deps": "node scripts/check-deps.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "verify:determinism": "node scripts/verify-cross-platform.mjs",
-    "test": "node --test \"tests/*.test.mjs\" \"examples/*/*.test.mjs\""
+    "test": "node --test \"tests/*.test.mjs\""
   },
   "devDependencies": {
     "@types/node": "24.19.5",

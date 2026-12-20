@@ -4,7 +4,7 @@
 
 예를 들어 출고 프로그램을 인수한 개발자가 “재고가 부족할 때 출고를 막는 규칙을 바꾸려면 무엇을 함께 살펴봐야 할까?”라고 묻습니다. 먼저 주문과 재고를 담당하는 부분이 어떻게 협력하는지 살펴봅니다. 그다음 해당 규칙을 적은 문장, 출고를 막는 코드, 재고가 부족한 상황을 재현하는 시험을 나란히 봅니다. 시험을 실제로 수행했는지, 재고와 요청량이 정확히 일치하는 경우도 확인했는지 구분합니다.
 
-[프로그램 분석의 필수 개념](doc/spec/analysis-data.md) · [분석 데이터 명세](doc/spec/analysis-records.md) · [개발 진행과 검증 커버리지](doc/spec/development-status.md) · [출고 사례](doc/spec/walkthrough.md) · [전체 문서](doc/README.md)
+[프로그램 분석의 필수 개념](docs/spec/analysis-data.md) · [분석 데이터 명세](docs/spec/analysis-records.md) · [개발 진행과 검증 커버리지](docs/spec/development-status.md) · [출고 사례](docs/spec/walkthrough.md) · [전체 문서](docs/README.md)
 
 ## 새 설계에서 프로그램을 이해하는 단위
 
@@ -14,40 +14,52 @@
 
 **출고를 거절한 시험이 통과해도 출고 기록을 추가하지 않았는지는 따로 확인해야 합니다.** 두 성질에 각각 무엇을 검증해야 하는지, 어떤 절차가 있는지, 어느 판본에서 무엇을 관찰했는지 기록합니다.
 
-개발 진행을 설명할 때는 **계획 항목·설계 결정·인수 기준**으로 만들기로 한 내용을 정리하고, **개발 상태·검증 단계·커버리지 지표**로 확인한 범위와 남은 일을 보여줍니다. [가상 출고 사례](doc/spec/walkthrough.md#6-계획과-대조한-개발-현황)에서 시험 두 건을 모두 통과해도 작업 두 건 중 하나만 완료를 확인할 수 있는 이유를 살펴볼 수 있습니다.
+개발 진행을 설명할 때는 **계획 항목·설계 결정·인수 기준**으로 만들기로 한 내용을 정리하고, **개발 상태·검증 단계·커버리지 지표**로 확인한 범위와 남은 일을 보여줍니다. [가상 출고 사례](docs/spec/walkthrough.md#6-계획과-대조한-개발-현황)에서 시험 두 건을 모두 통과해도 작업 두 건 중 하나만 완료를 확인할 수 있는 이유를 살펴볼 수 있습니다.
 
-**성능**은 요구조건과 측정 계획, 실제 부하와 측정값을 연결해 판단합니다. [출고 응답 시간 사례](doc/spec/performance.md)에서는 같은 측정값이 허용 시간과 이전 판본 대비 증가율 기준에서 서로 다른 판정을 받습니다.
+**성능**은 요구조건과 측정 계획, 실제 부하와 측정값을 연결해 판단합니다. [출고 응답 시간 사례](docs/spec/performance.md)에서는 같은 측정값이 허용 시간과 이전 판본 대비 증가율 기준에서 서로 다른 판정을 받습니다.
 
 ## Unfold Lens의 세 부분
 
 | 부분 | 맡는 일 | 사용하는 수단과 자료 |
 | --- | --- | --- |
-| [프로그램 분석기](doc/spec/analyzer.md) | 소스가 주어진 프로그램의 구성과 명세·구현·검증 사이의 관계를 조사하고 근거와 함께 저장합니다. | 분석 스킬, 분석 도구, 분석 데이터 |
-| [프로그램 현황판](doc/spec/dashboard.md) | 같은 분석 결과를 질문에 맞게 설명하고 원본까지 따라갈 수 있게 합니다. | 설명 스킬, CLI, API, 웹 서버, 그래프, 테이블 뷰 |
-| [사용자 도구](doc/spec/user-tools.md) | 사용자가 분석을 요청하고, 저장된 결과를 열고, 필요한 내용을 질문하는 방법을 제공합니다. | Unfold Lens가 제공하는 CLI, 웹 서버, 스킬 |
+| [프로그램 분석기](docs/spec/analyzer.md) | 소스가 주어진 프로그램의 구성과 명세·구현·검증 사이의 관계를 조사하고 근거와 함께 저장합니다. | 분석 스킬, 분석 도구, 분석 데이터 |
+| [프로그램 현황판](docs/spec/dashboard.md) | 같은 분석 결과를 질문에 맞게 설명하고 원본까지 따라갈 수 있게 합니다. | 설명 스킬, CLI, API, 웹 서버, 그래프, 테이블 뷰 |
+| [사용자 도구](docs/spec/user-tools.md) | 사용자가 분석을 요청하고, 저장된 결과를 열고, 필요한 내용을 질문하는 방법을 제공합니다. | Unfold Lens가 제공하는 CLI, 웹 서버, 스킬 |
 
 분석기는 **무엇을 알아냈는지** 기록합니다. 현황판은 **그 내용이 어떤 의미인지** 설명합니다. 사용자 도구는 **사람이 이 둘을 어떻게 이용하는지** 정합니다. 같은 CLI에서 분석을 요청할 수도 있고, 이미 분석한 내용을 표로 볼 수도 있습니다.
 
-## 지금 진행하는 일
+## 시작하기
 
-[재작성 구현 계획](doc/milestones/reconstruction.md)에 따라 **항목 단위 분석과 현황판을 구현했습니다.** 새 `analysis` 명령으로 동작 등록 없이 Markdown 규칙, JavaScript·TypeScript 구현과 시험을 조사할 수 있습니다.
-
-[실행 방법](doc/spec/analysis-cli.md) · [검증·개발 진행·성능 입력](doc/spec/evaluation-input.md) · [구현 결과와 남은 범위](doc/milestones/reconstruction-progress.md)
-
-## 현재 코드를 실행하려면
-
-루트에서 빌드한 뒤 `node packages/cli/dist/bin.js analysis scan`으로 현재 커밋을 조사합니다. `node packages/cli/dist/bin.js serve`를 실행하고 안내된 `/results` 주소를 열면 결과를 탐색할 수 있습니다. 검토한 관계와 보고서는 별도로 반입합니다.
-
-[1차 구현](doc/milestones/README.md)의 기존 명령 11개와 저장 자료도 유지합니다. [공개 예제의 검토 입력 변환과 복귀](doc/milestones/reconstruction-legacy.md)는 별도 결과로 검증했습니다.
-
-Node.js 24 이상과 npm workspaces를 사용합니다. `npm test`에는 `127.0.0.1`에서 임시 HTTP 서버를 여는 테스트가 포함됩니다.
+Node.js 24 이상과 npm workspaces를 사용합니다. 저장소 루트에서 아래 명령으로 설치하고 빌드합니다.
 
 ```sh
 npm ci
 npm run build
+node packages/cli/dist/bin.js analysis --help
+```
+
+**처음에는 정적 분석으로 구조를 확인합니다.** 아래 명령은 현재 저장소의 HEAD에 있는 Markdown·JavaScript·TypeScript·Rust·Lean·Python 소스를 읽고 결과를 저장합니다. 다른 저장소는 두 명령의 `--target`에 해당 Git 저장소 경로를 넣습니다.
+
+```sh
+node packages/cli/dist/bin.js analysis scan --target .
+node packages/cli/dist/bin.js analysis serve --target .
+```
+
+서버가 안내한 `/results` 주소에서 분석 결과를 고르고 항목과 근거를 검색합니다. 웹과 `/api/v1/results`는 읽기 전용입니다. 같은 커밋의 결과도 검토 자료가 달라질 수 있으므로 결과 ID를 함께 기록합니다.
+
+- **규칙과 코드를 연결할 때** `analysis apply`로 검토한 관계, 보고서와 평가 계획을 반입합니다.
+- **시험을 직접 수행할 때** 깨끗한 HEAD와 분석한 판본이 일치하는지 확인하고 `analysis run`에 실행할 명령을 지정합니다. 수행 출력이 특정 절차에 대응할 때만 그 절차에 연결합니다.
+- **진행 상황을 비교할 때** `analysis diff`에 두 결과 ID를 넣고 구현·검증 근거와 집계 범위가 어떻게 달라졌는지 살펴봅니다.
+
+[CLI 사용법과 실행 예시](docs/spec/analysis-cli.md) · [검증·개발 진행·성능 입력](docs/spec/evaluation-input.md) · [언어별 지원과 검증 기록](docs/milestones/language-transition.md)
+
+## 프로젝트 검증
+
+`npm test`에는 임시 Git 저장소를 만들고 로컬 HTTP 서버를 여는 시험이 포함됩니다.
+
+```sh
 npm run typecheck
 npm run check:deps
 npm run check:docs
 npm test
-node packages/cli/dist/bin.js --help
 ```

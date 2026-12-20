@@ -130,7 +130,7 @@ test('미변경 파일의 정적 code/doc 연결은 reusable로 분류되고 hea
   const { dir, commit: c1 } = createTempGitRepo(t, {
     'src/calc.ts': 'export function add(a: number, b: number) {\n  return a + b;\n}\n',
     'src/calc.test.ts': 'import { add } from "./calc.js";\nconsole.assert(add(1, 2) === 3);\n',
-    'doc/spec.md': [
+    'docs/spec.md': [
       '# 계산기 명세',
       '| ID | 판본 | 수준 | 상태 | 요구사항 |',
       '| `UL-CALC-001` | 1 | `MUST` | 확정 | add(a, b)는 두 수의 합을 반환해야 한다. |',
@@ -139,7 +139,7 @@ test('미변경 파일의 정적 code/doc 연결은 reusable로 분류되고 hea
     'README.md': '# Demo v1\n',
   });
 
-  // README.md만 수정 -> src/calc.ts, src/calc.test.ts, doc/spec.md의 git blob 해시는 동일
+  // README.md만 수정 -> src/calc.ts, src/calc.test.ts, docs/spec.md의 git blob 해시는 동일
   const c2 = commitChanges(dir, { 'README.md': '# Demo v2\n' }, 'update readme only');
 
   const store = openLensStore(dir);
@@ -177,7 +177,7 @@ test('미변경 파일의 정적 code/doc 연결은 reusable로 분류되고 hea
     kind: 'doc',
     commit: c1,
     limits: [],
-    at: { path: 'doc/spec.md', lines: [3, 3], specId: 'UL-CALC-001', specRevision: 1 },
+    at: { path: 'docs/spec.md', lines: [3, 3], specId: 'UL-CALC-001', specRevision: 1 },
   });
 
   for (const rec of [baseIndex, baseCode, baseCheckCode, baseDoc]) {
@@ -342,7 +342,7 @@ test('수정된 파일의 겹치는 줄 범위·줄 이동·심볼 변경·specR
       '}',
       '',
     ].join('\n'),
-    'doc/spec.md': [
+    'docs/spec.md': [
       '# 서비스 명세',
       '| ID | 판본 | 수준 | 상태 | 요구사항 |',
       '| `UL-SVC-001` | 1 | `MUST` | 확정 | alpha는 1을 반환한다. |',
@@ -377,7 +377,7 @@ test('수정된 파일의 겹치는 줄 범위·줄 이동·심볼 변경·specR
         '}',
         '',
       ].join('\n'),
-      'doc/spec.md': [
+      'docs/spec.md': [
         '# 서비스 명세',
         '| ID | 판본 | 수준 | 상태 | 요구사항 |',
         '| `UL-SVC-001` | 1 | `MUST` | 확정 | alpha는 1을 반환한다. |',
@@ -419,13 +419,13 @@ test('수정된 파일의 겹치는 줄 범위·줄 이동·심볼 변경·specR
     kind: 'doc',
     commit: c1,
     limits: [],
-    at: { path: 'doc/spec.md', lines: [3, 3], specId: 'UL-SVC-001', specRevision: 1 },
+    at: { path: 'docs/spec.md', lines: [3, 3], specId: 'UL-SVC-001', specRevision: 1 },
   });
   const specBeta = makeRecord({
     kind: 'doc',
     commit: c1,
     limits: [],
-    at: { path: 'doc/spec.md', lines: [4, 4], specId: 'UL-SVC-002', specRevision: 1 },
+    at: { path: 'docs/spec.md', lines: [4, 4], specId: 'UL-SVC-002', specRevision: 1 },
   });
 
   for (const rec of [alphaCode, betaCode, gammaCode, shiftedCode, specAlpha, specBeta]) {
@@ -495,8 +495,8 @@ test('삭제된 파일, 삭제된 specId, 줄 범위 초과는 orphaned로 판�
   const { dir, commit: c1 } = createTempGitRepo(t, {
     'src/deleted.ts': 'export const gone = true;\n',
     'src/shortened.ts': Array.from({ length: 10 }, (_, i) => `export const v${i + 1} = ${i + 1};`).join('\n') + '\n',
-    'doc/deleted.md': '# Deleted Spec\nRule A\n',
-    'doc/spec.md': [
+    'docs/deleted.md': '# Deleted Spec\nRule A\n',
+    'docs/spec.md': [
       '# 명세',
       '| `UL-KEEP-001` | 1 | `MUST` | 확정 | 유지되는 조항 |',
       '| `UL-DROP-002` | 1 | `MUST` | 확정 | 삭제될 조항 |',
@@ -509,8 +509,8 @@ test('삭제된 파일, 삭제된 specId, 줄 범위 초과는 orphaned로 판�
     {
       'src/deleted.ts': null,
       'src/shortened.ts': 'export const v1 = 1;\nexport const v2 = 2;\n',
-      'doc/deleted.md': null,
-      'doc/spec.md': [
+      'docs/deleted.md': null,
+      'docs/spec.md': [
         '# 명세',
         '| `UL-KEEP-001` | 1 | `MUST` | 확정 | 유지되는 조항 |',
         '',
@@ -524,9 +524,9 @@ test('삭제된 파일, 삭제된 specId, 줄 범위 초과는 orphaned로 판�
 
   const deletedCode = makeRecord({ kind: 'code', commit: c1, limits: [], at: { path: 'src/deleted.ts', lines: [1, 1] } });
   const oobCode = makeRecord({ kind: 'code', commit: c1, limits: [], at: { path: 'src/shortened.ts', lines: [6, 9] } });
-  const deletedDoc = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/deleted.md', lines: [1, 2] } });
-  const droppedSpecDoc = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', specId: 'UL-DROP-002', specRevision: 1 } });
-  const keptSpecDoc = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', lines: [2, 2], specId: 'UL-KEEP-001', specRevision: 1 } });
+  const deletedDoc = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/deleted.md', lines: [1, 2] } });
+  const droppedSpecDoc = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', specId: 'UL-DROP-002', specRevision: 1 } });
+  const keptSpecDoc = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', lines: [2, 2], specId: 'UL-KEEP-001', specRevision: 1 } });
 
   for (const rec of [deletedCode, oobCode, deletedDoc, droppedSpecDoc, keptSpecDoc]) {
     await store.putRecord(rec);
@@ -568,19 +568,19 @@ test('삭제된 파일, 삭제된 specId, 줄 범위 초과는 orphaned로 판�
 test('CRITICAL (UL-INC-005): 파일이 전혀 바뀌지 않았더라도 observation, run, build, verdict, proof는 절대 reusable이나 confirmed로 자동 승계되지 않는다', async (t) => {
   const { dir, commit: c1 } = createTempGitRepo(t, {
     'src/app.ts': 'export function greet() { return "hi"; }\n',
-    'doc/spec.md': '| `UL-GREET-001` | 1 | `MUST` | 확정 | greet는 hi를 반환한다. |\n',
+    'docs/spec.md': '| `UL-GREET-001` | 1 | `MUST` | 확정 | greet는 hi를 반환한다. |\n',
     'proofs/Greet.lean': 'theorem greet_ok : True := trivial\n',
     'NOTES.md': 'v1\n',
   });
 
-  // 무관한 NOTES.md만 수정 -> src/app.ts, doc/spec.md, proofs/Greet.lean 모두 100% 미변경
+  // 무관한 NOTES.md만 수정 -> src/app.ts, docs/spec.md, proofs/Greet.lean 모두 100% 미변경
   const c2 = commitChanges(dir, { 'NOTES.md': 'v2\n' }, 'touch unrelated notes only');
 
   const store = openLensStore(dir);
   await store.init();
 
   const codeRec = makeRecord({ kind: 'code', commit: c1, limits: [], at: { path: 'src/app.ts', lines: [1, 1] } });
-  const docRec = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', lines: [1, 1], specId: 'UL-GREET-001', specRevision: 1 } });
+  const docRec = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', lines: [1, 1], specId: 'UL-GREET-001', specRevision: 1 } });
   const buildRec = makeRecord({
     kind: 'build',
     commit: c1,
@@ -785,7 +785,7 @@ test('diffCommits는 addedBehaviors, removedBehaviors, statusTransitions, confor
     'src/a.ts': 'export const a = 1;\n',
     'src/b.ts': 'export const b = 2;\n',
     'src/c.ts': 'export const c = 3;\n',
-    'doc/spec.md': [
+    'docs/spec.md': [
       '| `UL-A-001` | 1 | `MUST` | 확정 | A 규칙 |',
       '| `UL-B-001` | 1 | `MUST` | 확정 | B 규칙 |',
       '',
@@ -806,8 +806,8 @@ test('diffCommits는 addedBehaviors, removedBehaviors, statusTransitions, confor
   await store.init();
 
   // --- c1 레코드 및 검토 ---
-  const c1DocA = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', lines: [1, 1], specId: 'UL-A-001', specRevision: 1 } });
-  const c1DocB = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', lines: [2, 2], specId: 'UL-B-001', specRevision: 1 } });
+  const c1DocA = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', lines: [1, 1], specId: 'UL-A-001', specRevision: 1 } });
+  const c1DocB = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', lines: [2, 2], specId: 'UL-B-001', specRevision: 1 } });
   const c1CodeA = makeRecord({ kind: 'code', commit: c1, limits: [], at: { path: 'src/a.ts', lines: [1, 1] } });
   const c1CodeB = makeRecord({ kind: 'code', commit: c1, limits: [], at: { path: 'src/b.ts', lines: [1, 1] } });
   const c1CodeC = makeRecord({ kind: 'code', commit: c1, limits: [], at: { path: 'src/c.ts', lines: [1, 1] } });
@@ -874,8 +874,8 @@ test('diffCommits는 addedBehaviors, removedBehaviors, statusTransitions, confor
   });
 
   // --- c2 레코드 및 검토 ---
-  const c2DocA = makeRecord({ kind: 'doc', commit: c2, limits: [], at: { path: 'doc/spec.md', lines: [1, 1], specId: 'UL-A-001', specRevision: 1 } });
-  const c2DocB = makeRecord({ kind: 'doc', commit: c2, limits: [], at: { path: 'doc/spec.md', lines: [2, 2], specId: 'UL-B-001', specRevision: 1 } });
+  const c2DocA = makeRecord({ kind: 'doc', commit: c2, limits: [], at: { path: 'docs/spec.md', lines: [1, 1], specId: 'UL-A-001', specRevision: 1 } });
+  const c2DocB = makeRecord({ kind: 'doc', commit: c2, limits: [], at: { path: 'docs/spec.md', lines: [2, 2], specId: 'UL-B-001', specRevision: 1 } });
   const c2CodeA = makeRecord({ kind: 'code', commit: c2, limits: [], at: { path: 'src/a.ts', lines: [1, 1] } });
   const c2CodeB = makeRecord({ kind: 'code', commit: c2, limits: [], at: { path: 'src/b.ts', lines: [1, 1] } });
   const c2Run = makeRecord({
@@ -1008,7 +1008,7 @@ test('diffCommits는 addedBehaviors, removedBehaviors, statusTransitions, confor
 
 test('diffPlatforms는 플랫폼 간 동일 결과(divergent: false)와 상이 결과(divergent: true, divergentBehaviorIds) 및 conformanceConflicts를 판별한다 (UL-FEAT-007, UL-INC-004)', async (t) => {
   const { dir, commit: c1 } = createTempGitRepo(t, {
-    'doc/spec.md': [
+    'docs/spec.md': [
       '| `UL-PLAT-001` | 1 | `MUST` | 확정 | 경로 정규화 |',
       '| `UL-PLAT-002` | 1 | `MUST` | 확정 | 긴 경로 처리 |',
       '| `UL-PLAT-003` | 1 | `MUST` | 확정 | 비결정적 타이밍 |',
@@ -1019,9 +1019,9 @@ test('diffPlatforms는 플랫폼 간 동일 결과(divergent: false)와 상이 �
   const store = openLensStore(dir);
   await store.init();
 
-  const doc1 = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', lines: [1, 1], specId: 'UL-PLAT-001', specRevision: 1 } });
-  const doc2 = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', lines: [2, 2], specId: 'UL-PLAT-002', specRevision: 1 } });
-  const doc3 = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'doc/spec.md', lines: [3, 3], specId: 'UL-PLAT-003', specRevision: 1 } });
+  const doc1 = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', lines: [1, 1], specId: 'UL-PLAT-001', specRevision: 1 } });
+  const doc2 = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', lines: [2, 2], specId: 'UL-PLAT-002', specRevision: 1 } });
+  const doc3 = makeRecord({ kind: 'doc', commit: c1, limits: [], at: { path: 'docs/spec.md', lines: [3, 3], specId: 'UL-PLAT-003', specRevision: 1 } });
 
   const runDarwin = makeRecord({
     kind: 'run',

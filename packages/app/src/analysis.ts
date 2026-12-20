@@ -1,19 +1,17 @@
 import {
-  analysisId, analysisView, applyAnalysisReview, assertAnalysis, buildAnalysis, sealAnalysis,
+  analysisId, analysisView, applyAnalysisReview, buildAnalysis, sealAnalysis,
   type AnalysisFile, type AnalysisScope, type AnalysisSnapshot,
 } from '@unfold-lens/core';
 import {
   gitDiffNameStatus, gitListCommitFiles, listAnalysisIds, readAnalysis, readCommitFile,
   readExternalJsonFile, rejectSensitiveAnalysis, resolveCommit, saveAnalysis, scanSecretPatterns,
 } from '@unfold-lens/store';
-import { extractProgram, supportsAnalysisFile } from '@unfold-lens/adapters';
+import { ANALYSIS_EXTRACTOR, extractProgram, supportsAnalysisFile } from '@unfold-lens/adapters';
 import { compareAnalysis, continueAnalysis } from '@unfold-lens/incremental';
 
 export { listAnalysisIds };
 
 const MAX_SOURCE = 2 * 1024 * 1024;
-// 추출 규칙이 바뀌면 이전 문장의 분류를 재사용하지 않는다.
-const EXTRACTOR = 'markdown-js-ts/2';
 
 async function collectSource(root: string, commit: string, path: string) {
   if (!supportsAnalysisFile(path) || /(^|\/)(node_modules|\.unfold-lens|dist)\//.test(path)) {
@@ -34,12 +32,11 @@ async function collectSource(root: string, commit: string, path: string) {
 export async function scanAnalysis(root: string, rev?: string, baseId?: string): Promise<AnalysisSnapshot> {
   const commit = await resolveCommit(root, rev);
   const base = baseId ? await readAnalysis(root, baseId) : undefined;
-  assertAnalysis(!base?.legacy, '1차 변환 자료는 증분 분석의 기준으로 사용할 수 없습니다.');
   const changes = base ? await gitDiffNameStatus(root, base.commit, commit) : [];
   const changed = new Set(changes.map(c => c.path));
   const paths = await gitListCommitFiles(root, commit);
   const reused = new Set<string>();
-  if (base && !base.parent && base.scope.extractor === EXTRACTOR) {
+  if (base && !base.parent && base.scope.extractor === ANALYSIS_EXTRACTOR) {
     const existing = new Set(paths);
     for (const { path } of base.scope.files) {
       if (/\.(md|markdown)$/i.test(path) && existing.has(path) && !changed.has(path) &&
@@ -58,9 +55,9 @@ export async function scanAnalysis(root: string, rev?: string, baseId?: string):
   }
 
   const extraction = extractProgram(files);
-  extraction.limits.push('정적 분석만 수행했습니다. 수행 여부와 명세 대응은 별도 근거로 확인합니다.');
+  extraction.limits.push('원문에서 추출한 항목의 수행 여부와 명세 대응은 별도 근거로 확인합니다.');
   let result = buildAnalysis(commit, files, extraction, excluded);
-  result = sealAnalysis({ ...result, scope: { ...result.scope, extractor: EXTRACTOR } });
+  result = sealAnalysis({ ...result, scope: { ...result.scope, extractor: ANALYSIS_EXTRACTOR } });
   if (base && reused.size) {
     const kept = base.items.filter(item => reused.has(item.path));
     const ids = new Set(kept.map(item => item.id));

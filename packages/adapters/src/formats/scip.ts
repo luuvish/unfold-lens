@@ -65,7 +65,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * SCIP 문자열 심볼 식별자를 구조화 파싱한다 (`doc/decisions/02-evidence-source-formats.md` 2절).
+ * SCIP 문자열 심볼 식별자를 구조화 파싱한다 (`docs/decisions/02-evidence-source-formats.md` 2절).
  * 예: `rust-analyzer cargo elk 0.1.0 layout/run().`, `local 0`
  */
 export function parseScipSymbol(symbol: string): ParsedScipSymbolDescriptor {

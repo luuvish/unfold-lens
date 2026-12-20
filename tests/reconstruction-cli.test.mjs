@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import { makeShipmentRepo } from './reconstruction-helpers.mjs';
 import { shipmentReview, shipmentReport2 } from './fixtures/reconstruction/shipment-review.mjs';
 
@@ -84,33 +84,44 @@ test('AT-08·14 · 원문 밖 경로·잘못된 반입·민감정보의 사용�
   assert.equal(bad.stdout,'');
 });
 
-test('AT-15·16 · 공개 예제의 원본 ID와 변환 보류 내역을 재조회한다', async t => {
-  const { root } = await makeShipmentRepo(t);
-  const file = fileURLToPath(new URL('../examples/elk-rs-layered/review-input.json',import.meta.url));
-  const original = JSON.parse(await readFile(file,'utf8'));
-  const imported = json(root,'migrate','--input',file);
-  assert.equal(imported.commit, original.commit);
-  assert.equal(imported.runs.length,0);
-  assert.ok(imported.legacy.mapping.some(row => !row.itemIds.length));
-  const view = json(root,'show','--result',imported.id,'--item',original.behaviors[0].id);
-  assert.ok(view.relations.length > 0);
-});
+test('AT-07 · analysis run으로 실제 TAP 사건을 판본과 시험 정의에 연결하고 원래 결과를 보존한다', async t => {
+  const { root, commit } = await makeShipmentRepo(t);
+  const base = json(root, 'scan');
+  const command = ['run', '--result', base.id, '--format', 'tap', '--',
+    process.execPath, '--test', '--test-reporter=tap', 'tests/order.test.ts'];
+  const result = json(root, ...command);
+  assert.equal(result.parent, base.id);
+  assert.equal(result.commit, commit);
+  const tests = new Map(base.items.filter(item => item.kind === 'test').map(item => [item.id, item.name]));
+  assert.deepEqual(result.runs.map(run => tests.get(run.itemId)).sort(), ['approve equal', 'read stock', 'reject shortage']);
+  assert.equal(new Set(result.runs.map(run => run.event)).size, 3);
+  for (const run of result.runs) {
+    assert.equal(run.status, 'passed');
+    assert.equal(run.commit, commit);
+    assert.match(run.event, /^stdout:[1-9]\d*$/);
+    assert.ok(run.output.includes(tests.get(run.itemId)));
+    assert.equal(run.observed, undefined);
+    assert.match(run.report, /^tap .*종료 코드 0/);
+  }
+  assert.deepEqual(result.evaluation.obligations, []);
+  assert.equal(result.evaluation.coverage.satisfied.denominator, null);
+  assert.deepEqual(json(root, 'show', '--result', base.id), base);
+  assert.deepEqual(json(root, 'show', '--result', result.id), result);
 
-test('AT-07 · collect로 실행한 시험을 판본·정의·관찰 ID 대조 후 새 결과에 연결한다', async t => {
-  const { root } = await makeShipmentRepo(t);
-  const base = json(root,'scan');
-  const output = execFileSync(process.execPath, [bin,'collect','--target',root,'--json','--level','L4',
-    '--',process.execPath,'--test','--test-reporter=tap','tests/order.test.ts'], {encoding:'utf8'});
-  const file = join(root,'.unfold-lens','collected.json');
-  await writeFile(file,output);
-  const result = json(root,'attach','--result',base.id,'--input',file);
-  assert.equal(result.runs.length,3);
-  assert.ok(result.runs.every(r => r.status === 'passed' && r.event.startsWith('ev_') && r.observed === undefined));
-  assert.equal(result.evaluation.obligations.length,0);
-  assert.equal(result.evaluation.coverage.satisfied.denominator,null);
-  assert.equal(json(root,'attach','--result',result.id,'--input',file).id,result.id);
-  await writeFile(file,JSON.stringify({ ...JSON.parse(output), commit: '2'.repeat(40) }));
-  const invalid = spawnSync(process.execPath,args(root,'attach','--result',base.id,'--input',file),{encoding:'utf8'});
-  assert.equal(invalid.status,3);
-  assert.match(invalid.stderr,/커밋/);
+  const repeated = cli(root, ...command.map(arg => arg === base.id ? result.id : arg));
+  const latest = repeated.match(/^분석 결과 (result_[a-f0-9]{64})/)[1];
+  assert.match(repeated, /통과 3 · 실패 0 · 건너뜀 0 · 조사 오류 0/);
+  assert.match(repeated, /통과 · approve equal · stdout:/);
+  assert.equal(json(root, 'show', '--result', latest).runs.length, 6);
+
+  await writeFile(join(root, 'src', 'order.ts'), 'throw new Error("changed");\n');
+  const dirty = spawnSync(process.execPath, args(root, '--json', ...command), { encoding: 'utf8' });
+  assert.equal(dirty.status, 2);
+  assert.match(dirty.stderr, /INTEGRITY_ERROR/);
+  assert.ok(dirty.stderr.includes('src/order.ts'));
+  assert.equal(dirty.stdout, '');
+  const ids = [base.id, result.id, latest].sort();
+  assert.deepEqual(json(root, 'list').results, ids);
+  assert.deepEqual(await readdir(join(root, '.unfold-lens')), ['analysis']);
+  assert.deepEqual((await readdir(join(root, '.unfold-lens', 'analysis'))).sort(), ['.gitignore', ...ids.map(id => id + '.json')]);
 });

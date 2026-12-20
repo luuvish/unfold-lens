@@ -2,14 +2,14 @@
 
 ## 작업을 시작할 때
 
-- [README.md](README.md)에서 현재 단계와 요청 범위를 확인한다. 배경이 필요하면 [문서 목차](doc/README.md)를 참고한다.
+- [README.md](README.md)에서 현재 단계와 요청 범위를 확인한다. 배경이 필요하면 [문서 목차](docs/README.md)를 참고한다.
 - 문서와 구조를 정리하는 작업에서는 구현과 패키지 설치를 별도 작업으로 남긴다.
-- 향후 구현은 TypeScript와 `npm` workspaces 기반 멀티 패키지 모노레포를 기준으로 한다([09 문서](doc/decisions/09-monorepo-and-packaging.md)). 코어·워크플로는 CLI로 구현하고 탐색 UI는 읽기 전용 HTTP API(`/api/v1`)로 지원하며, A2UI는 2차 선택적 출력 어댑터로 둔다([13 문서](doc/decisions/13-explanation-skills-and-explorer-api.md)).
+- 구현은 TypeScript와 `npm` workspaces 기반 멀티 패키지 모노레포를 기준으로 한다([09 문서](docs/decisions/09-monorepo-and-packaging.md)). 코어·워크플로는 CLI로 구현하고 탐색 UI는 읽기 전용 HTTP API(`/api/v1`)로 지원하며, A2UI는 2차 선택적 출력 어댑터로 둔다([13 문서](docs/decisions/13-explanation-skills-and-explorer-api.md)).
 
 ## 문서 관리
 
 - 설명은 한국어로 작성하고 코드 식별자와 원본 경로는 그대로 표기한다.
-- `doc/origins/`는 프로젝트 시작 당시의 기록이다. 설계 결정과 조사 이력은 `doc/decisions/`에, 프로그램의 공식 구조·기능·명세는 `doc/spec/`에, 단계별 구현 계획과 진척 기록은 `doc/milestones/`에 작성하고 [문서 목차](doc/README.md)에 연결한다.
+- `docs/origins/`는 프로젝트 시작 당시의 기록이다. 설계 결정과 조사 이력은 `docs/decisions/`에, 프로그램의 공식 구조·기능·명세는 `docs/spec/`에, 단계별 구현 계획과 진척 기록은 `docs/milestones/`에 작성하고 [문서 목차](docs/README.md)에 연결한다.
 - 제안, 확정된 결정, 실제 구현 상태를 구분한다. 문서를 옮기거나 이름을 바꾸면 상대 링크를 점검한다.
 
 ## 동작을 설명할 때

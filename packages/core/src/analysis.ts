@@ -45,6 +45,8 @@ export interface AnalysisRun {
   status: 'passed' | 'failed' | 'skipped' | 'error';
   expected?: string;
   observed?: string;
+  /** 보고서의 사건 출력. 명세에서 요구한 관측값과 구분한다. */
+  output?: string;
   condition?: string;
 }
 
@@ -83,11 +85,6 @@ export interface AnalysisSnapshot {
   memberships: GroupMember[];
   relations: AnalysisRelation[];
   runs: AnalysisRun[];
-  legacy?: {
-    sourceId: string;
-    input: unknown;
-    mapping: { originalId: string; itemIds: string[]; reason: string }[];
-  };
   plan?: unknown;
   lineage: { previousId: string; itemId: string; reason: string }[];
 }
@@ -179,7 +176,7 @@ function unique<T extends { id: string }>(entries: T[], label: string): Map<stri
 }
 
 export function validateAnalysis(s: AnalysisSnapshot): void {
-  assertAnalysis(s?.schema === 'unfold-lens/analysis/1' && text(s.commit) && isValidCommitHash(s.commit)
+  assertAnalysis(s && !Object.hasOwn(s, 'legacy') && s.schema === 'unfold-lens/analysis/1' && text(s.commit) && isValidCommitHash(s.commit)
     && text(s.reason) && text(s.createdAt) && Number.isFinite(Date.parse(s.createdAt))
     && (s.parent === undefined || /^result_[a-f0-9]{64}$/.test(s.parent)), '분석 결과의 형식 또는 판본이 잘못되었습니다.');
   for (const entries of [s.items, s.groups, s.memberships, s.relations, s.runs, s.lineage,
@@ -231,17 +228,12 @@ export function validateAnalysis(s: AnalysisSnapshot): void {
     assertAnalysis(item?.area === 'verification' && item.kind !== 'assertion'
       && text(run.commit) && isValidCommitHash(run.commit) && text(run.environment) && text(run.report) && text(run.event)
       && ['passed','failed','skipped','error'].includes(run.status)
-      && [run.expected, run.observed, run.condition].every(v => v === undefined || text(v)),
+      && [run.expected, run.observed, run.output, run.condition].every(v => v === undefined || text(v)),
       '수행 대상, 보고서, 환경 또는 관측 내용이 잘못되었습니다.');
   }
   for (const line of s.lineage) {
     assertAnalysis(s.parent && items.has(line.itemId) && text(line.previousId) && text(line.reason),
       '항목 변경 이력의 참조가 잘못되었습니다.');
-  }
-  if (s.legacy) {
-    assertAnalysis(s.legacy.sourceId === analysisId('legacy', s.legacy.input) && s.legacy.mapping.every(row =>
-      text(row.originalId) && text(row.reason) && row.itemIds.every(id => items.has(id))),
-    '변환한 원본과 항목의 대응이 잘못되었습니다.');
   }
 }
 

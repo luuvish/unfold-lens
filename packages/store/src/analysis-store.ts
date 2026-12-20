@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   assertAnalysis, canonicalJson, evaluateAnalysis, IntegrityError, SchemaError, validateAnalysis, type AnalysisSnapshot,
 } from '@unfold-lens/core';
 import { assertGitRepo } from './git.js';
-import { acquireWriteLock } from './integrity.js';
+import { acquireWriteLock, assertCleanBeforeRun, verifyAfterRunAndCleanup } from './integrity.js';
 import { assertSafeRelativePosixPath, getLensRoot, toFsPath } from './paths.js';
 import { scanSecretPatterns } from './secrets.js';
 
@@ -20,7 +20,7 @@ async function statEntry(path: string) {
   }
 }
 
-// 기존 자료와 잠금은 공유하지만 1차 형식의 디렉터리에는 쓰지 않는다.
+// 읽기 요청은 분석 저장소를 만들지 않는다.
 async function directory(root: string, create: boolean): Promise<string | undefined> {
   const lens = toFsPath(getLensRoot(await assertGitRepo(root)));
   const dir = join(lens, 'analysis');
@@ -38,6 +38,41 @@ async function directory(root: string, create: boolean): Promise<string | undefi
 export function rejectSensitiveAnalysis(value: unknown): void {
   if (scanSecretPatterns(JSON.stringify(value)).length > 0) {
     throw new SchemaError('민감정보 패턴을 발견해 분석 자료의 사용을 중지했습니다.');
+  }
+}
+
+/** 실행 중의 원시 출력은 임시 디렉터리에서만 읽고 검토 가능한 사건만 별도 결과로 저장한다. */
+export async function captureAnalysisOutput<T>(
+  root: string, commit: string, execute: (outputDir: string) => Promise<T>,
+): Promise<{ execution: T; stdout: string; stderr: string }> {
+  const dir = await directory(root, false);
+  assertAnalysis(dir, '저장된 분석 결과가 없습니다.');
+  const lock = await acquireWriteLock(root);
+  try {
+    const before = await assertCleanBeforeRun(root, commit);
+    const temp = await mkdtemp(join(dir, '.run-'));
+    try {
+      const execution = await execute(temp);
+      const processDir = join(temp, 'process');
+      assertAnalysis((await statEntry(processDir))?.isDirectory(), '실행 출력 경로를 확인할 수 없습니다.');
+      async function output(stream: string) {
+        const path = join(processDir, stream);
+        const stat = await statEntry(path);
+        assertAnalysis(stat?.isFile() && stat.size <= 8 * 1024 * 1024, '실행 출력은 스트림마다 최대 8 MiB입니다.');
+        const text = await readFile(path, 'utf8');
+        rejectSensitiveAnalysis(text);
+        return text;
+      }
+      return { execution, stdout: await output('stdout'), stderr: await output('stderr') };
+    } finally {
+      try {
+        await rm(temp, { recursive: true, force: true });
+      } finally {
+        await verifyAfterRunAndCleanup(root, before);
+      }
+    }
+  } finally {
+    await lock.release();
   }
 }
 
@@ -81,27 +116,12 @@ export async function listAnalysisIds(root: string): Promise<string[]> {
 }
 
 export async function saveAnalysis(root: string, result: AnalysisSnapshot): Promise<void> {
-  await publish(root, result, false);
-}
-
-export async function saveMigratedAnalysis(root: string, result: AnalysisSnapshot): Promise<AnalysisSnapshot> {
-  assertAnalysis(result.legacy && !result.parent, '이전할 원본 검토 입력이 없습니다.');
-  return publish(root, result, true);
-}
-
-async function publish(root: string, result: AnalysisSnapshot, migration: boolean): Promise<AnalysisSnapshot> {
   verify(result);
   const content = canonicalJson(result) + '\n';
   const dir = await directory(root, true);
   assertAnalysis(dir, '분석 저장 경로를 만들 수 없습니다.');
   const lock = await acquireWriteLock(root);
   try {
-    if (migration) {
-      for (const id of await listAnalysisIds(root)) {
-        const existing = await readAnalysis(root, id);
-        if (!existing.parent && existing.legacy?.sourceId === result.legacy?.sourceId) return existing;
-      }
-    }
     if (result.parent) {
       const previous = await readAnalysis(root, result.parent);
       const ids = new Set(previous.items.map(item => item.id));
@@ -112,7 +132,8 @@ async function publish(root: string, result: AnalysisSnapshot, migration: boolea
     if (!(await statEntry(ignore))) await writeFile(ignore, '*\n', { flag: 'wx' });
     const file = join(dir, result.id + '.json');
     if (await statEntry(file)) {
-      return readAnalysis(root, result.id);
+      await readAnalysis(root, result.id);
+      return;
     }
     const temp = join(dir, '.' + randomUUID() + '.tmp');
     try {
@@ -122,7 +143,6 @@ async function publish(root: string, result: AnalysisSnapshot, migration: boolea
     } finally {
       await unlink(temp).catch(() => undefined);
     }
-    return result;
   } finally {
     await lock.release();
   }

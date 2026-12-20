@@ -328,7 +328,11 @@ export function parseLeanPrintAxioms(
             i += 1;
           }
           const closeIdx = buf.indexOf(']');
-          const inner = closeIdx >= 0 ? buf.slice(0, closeIdx) : buf;
+          if (closeIdx < 0) {
+            topLimits.push('공리 목록이 끝나기 전에 출력이 끊겨 해당 사건을 제외했습니다.');
+            continue;
+          }
+          const inner = buf.slice(0, closeIdx);
           axioms = inner
             .split(',')
             .map(s => s.trim())
