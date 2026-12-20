@@ -943,6 +943,21 @@ test('종료 코드 2(더티 트리)·5(도구/러너 부재), UL-CLI-006(--json
   assert.equal(unavailAdapter.stdout, '');
   assert.match(unavailAdapter.stderr, /TOOL_UNAVAILABLE/);
 
+  // Non-static adapter under --level L1 -> SchemaError (exit code 3, no silent no-op)
+  const l1DynamicAdapter = await spawnCli([
+    'collect',
+    '--level',
+    'L1',
+    '--adapter',
+    'js-ts-dynamic',
+    '--target',
+    dir,
+    '--json',
+  ]);
+  assert.equal(l1DynamicAdapter.exitCode, EXIT_CODES.SCHEMA_ERROR);
+  assert.equal(l1DynamicAdapter.stdout, '');
+  assert.match(l1DynamicAdapter.stderr, /SCHEMA_ERROR/);
+
   // UL-CLI-006: export --json with secret pattern -> stdout MUST be a single valid JSON object, warnings MUST go to stderr!
   const exportDir = mkdtempSync(join(tmpdir(), 'unfold-lens-cli-secret-export-'));
   t.after(() => rmSync(exportDir, { recursive: true, force: true }));

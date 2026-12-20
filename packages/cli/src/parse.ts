@@ -373,6 +373,9 @@ function parseAnnotateArgs(
           prev === '--behavior' ||
           prev === '--kind' ||
           prev === '--target' ||
+          prev === '--target-id' ||
+          prev === '--link-target' ||
+          prev === '--record' ||
           prev === '--confidence' ||
           prev === '--evidence' ||
           prev === '--reason' ||

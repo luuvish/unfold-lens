@@ -30,6 +30,7 @@ import {
 } from '@unfold-lens/explorer';
 import {
   APP_PACKAGE,
+  mergeImplementationSearches,
   prepareExplorerInput,
   runAnnotate,
   runCollect,
@@ -650,4 +651,189 @@ test('runDogfoodCheck: unfold-lens 자체 저장소에서 UL-* 명세와 TypeScr
   assert.ok(result.specRequirementIds.includes('UL-CLI-001'));
   assert.ok(result.staticCodeRecordsCount > 0);
   assert.ok(result.suggestedBehaviorsCount > 0);
+});
+
+// ---------------------------------------------------------------------------
+// 7. Regressions (#49): EnvProfile propagation, multi-language implementationSearches merge, L1 non-static adapter guard
+// ---------------------------------------------------------------------------
+
+test('회귀(#49-1): EnvProfile(image/env/timeoutMs)과 EnvConfigFile(allowedEnvKeys)가 DynamicAdapter와 executeWithIntegrity 양쪽 경로에 모두 전달된다', async t => {
+  const capturedAdapterReqs = [];
+  const capturedGenericReqs = [];
+
+  const makeCapturingContainerRunner = bucket => ({
+    kind: 'container',
+    name: 'mock-container',
+    async probe() {
+      return { kind: 'container', available: true, platform: 'linux-amd64' };
+    },
+    async execute(req) {
+      bucket.push(req);
+      const stdoutPath = req.stdoutPath ?? join(req.outputDir, 'process', 'stdout');
+      const stderrPath = req.stderrPath ?? join(req.outputDir, 'process', 'stderr');
+      mkdirSync(dirname(stdoutPath), { recursive: true });
+      writeFileSync(stdoutPath, 'TAP version 13\nok 1 - mock\n1..1\n');
+      writeFileSync(stderrPath, '');
+      return {
+        exitCode: 0,
+        signal: null,
+        timedOut: false,
+        startedAt: '2026-12-20T07:00:00.000Z',
+        finishedAt: '2026-12-20T07:00:01.000Z',
+        stdoutPath,
+        stderrPath,
+        environment: {
+          os: 'linux',
+          arch: 'amd64',
+          runner: 'container',
+          emulated: false,
+          containerImage: req.containerImage ?? 'missing',
+        },
+        recordedEnv: { CUSTOM_PROFILE_FLAG: req.env?.CUSTOM_PROFILE_FLAG ?? '' },
+        limits: [],
+      };
+    },
+  });
+
+  // (a) DynamicAdapter 경로 (JS/TS 저장소)
+  const { dir: jsDir } = createTempGitRepo(t, SAMPLE_JS_FILES);
+  await runInit({ targetRoot: jsDir });
+  const jsStore = openLensStore(jsDir);
+  await jsStore.saveEnvConfig({
+    schemaVersion: SCHEMA_VERSIONS.ENV_CONFIG,
+    defaultProfile: 'linux-ctr',
+    allowedEnvKeys: ['CUSTOM_PROFILE_FLAG', 'EXTRA_ALLOWED_KEY'],
+    profiles: {
+      'linux-ctr': {
+        runner: 'container',
+        platform: 'linux-amd64',
+        image: 'docker.io/library/node@sha256:' + 'a'.repeat(64),
+        timeoutMs: 12345,
+        env: { CUSTOM_PROFILE_FLAG: 'from-profile', OVERRIDE_ME: 'profile-val' },
+      },
+    },
+  });
+  await jsStore.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'ctr-run',
+    label: 'Container dynamic run',
+    command: [process.execPath, '--test'],
+    env: { OVERRIDE_ME: 'scenario-val' },
+  });
+
+  await runCollect({
+    targetRoot: jsDir,
+    level: 'L4',
+    profile: 'linux-ctr',
+    scenario: 'ctr-run',
+    runnerOverrides: { container: makeCapturingContainerRunner(capturedAdapterReqs) },
+  });
+
+  assert.equal(capturedAdapterReqs.length, 1);
+  const dynReq = capturedAdapterReqs[0];
+  assert.equal(dynReq.containerImage, 'docker.io/library/node@sha256:' + 'a'.repeat(64));
+  assert.equal(dynReq.profile?.runner, 'container');
+  assert.equal(dynReq.profile?.image, 'docker.io/library/node@sha256:' + 'a'.repeat(64));
+  assert.equal(dynReq.timeoutMs, 12345);
+  assert.equal(dynReq.env?.CUSTOM_PROFILE_FLAG, 'from-profile');
+  assert.equal(dynReq.env?.OVERRIDE_ME, 'scenario-val');
+  assert.ok(dynReq.allowedEnvKeys?.includes('CUSTOM_PROFILE_FLAG'));
+  assert.ok(dynReq.allowedEnvKeys?.includes('EXTRA_ALLOWED_KEY'));
+
+  // (b) 범용 executeWithIntegrity 경로 (비우선 언어 저장소)
+  const { dir: genDir } = createTempGitRepo(t, { 'README.md': '# Generic\n' });
+  await runInit({ targetRoot: genDir });
+  const genStore = openLensStore(genDir);
+  await genStore.saveEnvConfig({
+    schemaVersion: SCHEMA_VERSIONS.ENV_CONFIG,
+    defaultProfile: 'linux-ctr',
+    allowedEnvKeys: ['CUSTOM_PROFILE_FLAG'],
+    profiles: {
+      'linux-ctr': {
+        runner: 'container',
+        platform: 'linux-amd64',
+        image: 'docker.io/library/alpine@sha256:' + 'b'.repeat(64),
+        timeoutMs: 23456,
+        env: { CUSTOM_PROFILE_FLAG: 'from-profile-generic' },
+      },
+    },
+  });
+  await genStore.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'generic-ctr',
+    label: 'Generic container run',
+    command: ['echo', 'ok'],
+  });
+
+  await runCollect({
+    targetRoot: genDir,
+    level: 'L4',
+    profile: 'linux-ctr',
+    scenario: 'generic-ctr',
+    runnerOverrides: { container: makeCapturingContainerRunner(capturedGenericReqs) },
+  });
+
+  assert.equal(capturedGenericReqs.length, 1);
+  const genReq = capturedGenericReqs[0];
+  assert.equal(genReq.containerImage, 'docker.io/library/alpine@sha256:' + 'b'.repeat(64));
+  assert.equal(genReq.profile?.image, 'docker.io/library/alpine@sha256:' + 'b'.repeat(64));
+  assert.equal(genReq.timeoutMs, 23456);
+  assert.equal(genReq.env?.CUSTOM_PROFILE_FLAG, 'from-profile-generic');
+  assert.ok(genReq.allowedEnvKeys?.includes('CUSTOM_PROFILE_FLAG'));
+});
+
+test('회귀(#49-2): 다언어 저장소에서 implementationSearches를 합집합·상태 우선순위(failed > partial > complete)로 병합한다 (UL-COL-006)', async t => {
+  // 단위 테스트: 상태 우선순위 및 미완료 방지
+  const mergedPartial = mergeImplementationSearches([
+    { behaviorId: 'b1', planned: ['src/lib.rs'], inspected: ['src/lib.rs'], state: 'complete' },
+    { behaviorId: 'b1', planned: ['package.json', 'tests/a.test.mjs'], inspected: ['package.json'], state: 'partial' },
+  ]);
+  assert.equal(mergedPartial.length, 1);
+  assert.deepEqual(mergedPartial[0].planned, ['src/lib.rs', 'package.json', 'tests/a.test.mjs']);
+  assert.deepEqual(mergedPartial[0].inspected, ['src/lib.rs', 'package.json']);
+  assert.equal(mergedPartial[0].state, 'partial');
+
+  const mergedFailed = mergeImplementationSearches([
+    { behaviorId: 'b1', planned: ['src/lib.rs'], inspected: ['src/lib.rs'], state: 'complete' },
+    { behaviorId: 'b1', planned: ['package.json'], inspected: [], state: 'failed' },
+  ]);
+  assert.equal(mergedFailed[0].state, 'failed');
+
+  // 통합 테스트: 실제 Rust + JS/TS 다언어 임시 git 저장소
+  const { dir, commit } = createTempGitRepo(t, {
+    ...SAMPLE_JS_FILES,
+    'Cargo.toml': '[package]\nname = "polyglot"\nversion = "0.1.0"\nedition = "2021"\n',
+    'src/lib.rs': 'pub fn compute(x: i32) -> i32 { x + 1 }\n',
+  });
+  await runInit({ targetRoot: dir });
+  const collectRes = await runCollect({
+    targetRoot: dir,
+    level: 'L1',
+    behaviorIds: ['polyglot/feature'],
+  });
+  assert.ok(collectRes.adaptersUsed.includes('rust-static'));
+  assert.ok(collectRes.adaptersUsed.includes('js-ts-static'));
+
+  const store = openLensStore(dir);
+  const reviews = await store.loadReviews(commit);
+  const entry = reviews.implementationSearches.find(s => s.behaviorId === 'polyglot/feature');
+  assert.ok(entry, 'merged implementationSearch entry must exist');
+  assert.ok(entry.planned.includes('src/lib.rs'), 'must include Rust scope');
+  assert.ok(entry.planned.includes('package.json'), 'must include JS/TS scope');
+  assert.ok(entry.planned.includes('tests/demo.test.mjs'), 'must include JS/TS test scope');
+  assert.equal(entry.state, 'complete');
+});
+
+test('회귀(#49-3): --level L1에 비정적 어댑터(dynamic/proof)를 지정하면 무음 no-op 대신 SchemaError(종료 코드 3)로 즉시 거부한다', async t => {
+  const { dir } = createTempGitRepo(t, SAMPLE_JS_FILES);
+  await runInit({ targetRoot: dir });
+
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L1', adapter: 'js-ts-dynamic' }),
+    err => err instanceof SchemaError && /L3 or L4/.test(err.message),
+  );
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L1', adapter: 'lean-proof' }),
+    err => err instanceof SchemaError && /L3 or L4/.test(err.message),
+  );
 });

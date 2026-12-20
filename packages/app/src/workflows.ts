@@ -17,6 +17,7 @@ import {
   type BehaviorOriginKind,
   type BehaviorReview,
   type EnvConfigFile,
+  type EnvProfile,
   type ExplanationFile,
   type ExplanationViolation,
   type ImplementationSearch,
@@ -38,7 +39,9 @@ import {
   type VerificationRecord,
 } from '@unfold-lens/core';
 import type {
+  ChannelRequest,
   DynamicAdapter,
+  ExecutionRequest,
   ProofAdapter,
   ResolvedToolchain,
   Runner,
@@ -664,6 +667,138 @@ async function ensureScenarioObservationAndVerdict(
 }
 
 /**
+ * 다언어 정적 어댑터들이 산출한 `ImplementationSearch`를 `behaviorId`별로 병합한다 (`UL-COL-006`).
+ * - `planned`·`inspected`는 중복 제거 합집합으로 병합한다.
+ * - 상태 우선순위는 `failed > partial > complete`이며, 모든 `planned`가 `inspected`에 포함될 때만 `complete`를 허용한다.
+ */
+export function mergeImplementationSearches(
+  searches: readonly ImplementationSearch[],
+): readonly ImplementationSearch[] {
+  const grouped = new Map<string, ImplementationSearch[]>();
+  for (const item of searches) {
+    const bucket = grouped.get(item.behaviorId);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      grouped.set(item.behaviorId, [item]);
+    }
+  }
+
+  const merged: ImplementationSearch[] = [];
+  for (const [behaviorId, items] of grouped.entries()) {
+    const planned: string[] = [];
+    const plannedSet = new Set<string>();
+    const inspected: string[] = [];
+    const inspectedSet = new Set<string>();
+    let hasFailed = false;
+    let hasPartial = false;
+
+    for (const item of items) {
+      if (item.state === 'failed') hasFailed = true;
+      else if (item.state === 'partial') hasPartial = true;
+
+      for (const scope of item.planned) {
+        if (!plannedSet.has(scope)) {
+          plannedSet.add(scope);
+          planned.push(scope);
+        }
+      }
+      for (const scope of item.inspected) {
+        if (!inspectedSet.has(scope)) {
+          inspectedSet.add(scope);
+          inspected.push(scope);
+        }
+      }
+    }
+
+    const allPlannedInspected =
+      planned.length > 0 && planned.every(scope => inspectedSet.has(scope));
+    const state: SearchState = hasFailed
+      ? 'failed'
+      : hasPartial
+        ? 'partial'
+        : allPlannedInspected
+          ? 'complete'
+          : 'partial';
+
+    merged.push({
+      behaviorId,
+      planned,
+      inspected,
+      state,
+    });
+  }
+
+  return merged;
+}
+
+/**
+ * `DynamicAdapter`/`ProofAdapter`가 호출하는 `Runner`에 `EnvProfile` 및 `EnvConfigFile` 기본값
+ * (`profile`, `containerImage`, `allowedEnvKeys`, `timeoutMs`, `env`, `platform`)을 투명하게 주입한다.
+ */
+function wrapRunnerWithProfile(
+  runner: Runner,
+  activeProfile: EnvProfile | undefined,
+  configAllowedEnvKeys: readonly string[] | undefined,
+  overrideTimeoutMs: number | undefined,
+): Runner {
+  const wrapped: Runner = {
+    kind: runner.kind,
+    ...(runner.name !== undefined ? { name: runner.name } : {}),
+    probe: () => runner.probe(),
+    execute: (req: ExecutionRequest) => {
+      const mergedAllowedEnvKeys = Array.from(
+        new Set<string>([
+          ...(configAllowedEnvKeys ?? []),
+          ...(req.allowedEnvKeys ?? []),
+        ]),
+      );
+      const mergedEnv: Record<string, string> = {
+        ...(activeProfile?.env ?? {}),
+        ...(req.toolchain?.env ?? {}),
+        ...(req.env ?? {}),
+      };
+      const effectiveTimeoutMs =
+        overrideTimeoutMs ?? req.timeoutMs ?? activeProfile?.timeoutMs;
+      const effectiveContainerImage = req.containerImage ?? activeProfile?.image;
+      const effectiveProfile = req.profile ?? activeProfile;
+      const effectivePlatform = req.platform ?? activeProfile?.platform;
+
+      const enriched: ExecutionRequest = {
+        ...req,
+        ...(Object.keys(mergedEnv).length > 0 ? { env: mergedEnv } : {}),
+        ...(mergedAllowedEnvKeys.length > 0 ? { allowedEnvKeys: mergedAllowedEnvKeys } : {}),
+        ...(effectiveTimeoutMs !== undefined ? { timeoutMs: effectiveTimeoutMs } : {}),
+        ...(effectiveContainerImage !== undefined
+          ? { containerImage: effectiveContainerImage }
+          : {}),
+        ...(effectiveProfile !== undefined ? { profile: effectiveProfile } : {}),
+        ...(effectivePlatform !== undefined ? { platform: effectivePlatform } : {}),
+      };
+      return runner.execute(enriched);
+    },
+    ...(runner.openChannel !== undefined
+      ? {
+          openChannel: (req: ChannelRequest) => {
+            const mergedEnv: Record<string, string> = {
+              ...(activeProfile?.env ?? {}),
+              ...(req.env ?? {}),
+            };
+            const effectiveTimeoutMs =
+              overrideTimeoutMs ?? req.timeoutMs ?? activeProfile?.timeoutMs;
+            return runner.openChannel!({
+              ...req,
+              ...(Object.keys(mergedEnv).length > 0 ? { env: mergedEnv } : {}),
+              ...(effectiveTimeoutMs !== undefined ? { timeoutMs: effectiveTimeoutMs } : {}),
+            });
+          },
+        }
+      : {}),
+  };
+  return wrapped;
+}
+
+/**
  * 대상 커밋에서 정적(L1) 및 동적·증명(L3/L4) 근거 레코드를 수집한다
  * (`UL-FEAT-001`, `UL-CLI-003`, `UL-CLI-004`, `UL-COL-001`..`007`).
  */
@@ -701,7 +836,7 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
   const targetPlatform = activeProfile?.platform ?? getHostPlatform();
 
   // 명시적 --adapter 검증 (미등록 어댑터면 ToolUnavailableError 종료 코드 5)
-  let explicitAdapter = opts.adapter ? runtime.adapterRegistry.get(opts.adapter) : undefined;
+  const explicitAdapter = opts.adapter ? runtime.adapterRegistry.get(opts.adapter) : undefined;
   if (opts.adapter !== undefined && explicitAdapter === undefined) {
     throw new ToolUnavailableError(
       `Requested adapter '${opts.adapter}' is not registered (available: ${runtime.adapterRegistry
@@ -709,6 +844,19 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
         .map(a => a.name)
         .join(', ')})`,
       { tool: opts.adapter },
+    );
+  }
+  if (level === 'L1' && explicitAdapter !== undefined && explicitAdapter.kind !== 'static') {
+    throw new SchemaError(
+      `Adapter '${explicitAdapter.name}' has kind '${explicitAdapter.kind}' and requires --level L3 or L4 (cannot run under --level L1)`,
+      {
+        path: 'adapter',
+        details: {
+          adapter: explicitAdapter.name,
+          adapterKind: explicitAdapter.kind,
+          level,
+        },
+      },
     );
   }
 
@@ -805,24 +953,18 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
           dedupSuggested.push(b);
         }
 
-        const dedupImpl: ImplementationSearch[] = [];
-        const seenImpl = new Set<string>();
-        for (const s of allImplSearches) {
-          if (seenImpl.has(s.behaviorId)) continue;
-          seenImpl.add(s.behaviorId);
-          dedupImpl.push(s);
-        }
+        const mergedImpl = mergeImplementationSearches(allImplSearches);
 
         await store.applyAnnotations(
           commit,
           {
             ...(dedupSuggested.length > 0 ? { suggestedBehaviors: dedupSuggested } : {}),
-            ...(dedupImpl.length > 0 ? { implementationSearches: dedupImpl } : {}),
+            ...(mergedImpl.length > 0 ? { implementationSearches: mergedImpl } : {}),
           },
           { mode: 'upsert', idempotent: true },
         );
         suggestedBehaviorsCount = dedupSuggested.length;
-        implementationSearchesCount = dedupImpl.length;
+        implementationSearchesCount = mergedImpl.length;
       }
 
       await store.verifyAfterRunAndCleanup(before, allowedExceptions);
@@ -835,16 +977,23 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
   // 단계 2: L3 / L4 동적·증명 수집 (`executeWithIntegrity` + 어댑터)
   // -------------------------------------------------------------------------
   if (level === 'L3' || level === 'L4') {
-    const runner = runtime.getRunner(runnerKind);
+    const rawRunner = runtime.getRunner(runnerKind);
 
     // Runner 가용성 확인 (container/remote 미가용 시 ToolUnavailableError 종료 코드 5)
-    const availability = await runner.probe();
+    const availability = await rawRunner.probe();
     if (!availability.available) {
       throw new ToolUnavailableError(
         availability.reason ?? `Requested runner '${runnerKind}' is not available`,
         { tool: runnerKind, details: availability.details },
       );
     }
+
+    const profiledRunner = wrapRunnerWithProfile(
+      rawRunner,
+      activeProfile,
+      runtime.envConfig?.allowedEnvKeys,
+      opts.timeoutMs,
+    );
 
     // 시나리오 목록 결정
     let scenarios: readonly ScenarioFile[];
@@ -863,7 +1012,7 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
 
     const baseContext = createStoreAdapterContext(store, commit, {
       platform: targetPlatform,
-      runner,
+      runner: profiledRunner,
       toolchain: resolvedToolchain,
       toolsCacheDir: toolchainResolution.toolsCacheDir,
     });
@@ -948,18 +1097,22 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
         }
       } else {
         // 범용 시나리오 실행: `executeWithIntegrity` 6단계 생명주기 래퍼를 직접 사용한다.
+        const effectiveTimeoutMs =
+          opts.timeoutMs ?? effectiveScenario.timeoutMs ?? activeProfile?.timeoutMs;
         const execResult = await executeWithIntegrity({
           kind: 'run',
           store,
-          runner,
+          runner: rawRunner,
           commit,
           scenario: effectiveScenario.id,
           command: effectiveScenario.command,
           ...(effectiveScenario.env !== undefined ? { env: effectiveScenario.env } : {}),
-          ...(effectiveScenario.timeoutMs !== undefined
-            ? { timeoutMs: effectiveScenario.timeoutMs }
+          ...(runtime.envConfig?.allowedEnvKeys !== undefined
+            ? { allowedEnvKeys: runtime.envConfig.allowedEnvKeys }
             : {}),
+          ...(effectiveTimeoutMs !== undefined ? { timeoutMs: effectiveTimeoutMs } : {}),
           platform: targetPlatform,
+          ...(activeProfile?.image !== undefined ? { containerImage: activeProfile.image } : {}),
           ...(activeProfile !== undefined ? { profile: activeProfile } : {}),
           toolchain: resolvedToolchain,
           allowedExceptionPaths: allowedExceptions,
@@ -1558,7 +1711,7 @@ export async function runAnnotate(opts: AnnotateOptions): Promise<AnnotateResult
         !opts.reason
       ) {
         throw new SchemaError(
-          'annotate link requires --behavior, --kind, --target, --confidence, --evidence, and --reason (or --remove <id>)',
+          'annotate link requires --behavior, --kind, --target-id, --confidence, --evidence, and --reason (or --remove <id>)',
           { path: 'link' },
         );
       }
