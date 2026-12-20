@@ -1077,17 +1077,216 @@ test('exportBundle -> verifyImportBundle -> importBundle 왕복, 비밀 경고 �
     err => err instanceof SchemaError && err.exitCode === 3,
   );
 
-  // platform / scenario 필터링 exportBundle 검증
+  // observation이 없는 run 레코드라도 at.directory가 runs/<commit>/ 밖이면 SchemaError로 거부한다
+  const badRunDirBundle = mkdtempSync(join(tmpdir(), 'unfold-lens-badrundir-'));
+  t.after(() => rmSync(badRunDirBundle, { recursive: true, force: true }));
+  const badDirRunRec = makeRecord({
+    kind: 'run',
+    commit,
+    limits: [],
+    at: {
+      tool: 'node',
+      version: 'v24.0.0',
+      command: ['node', 'app.js'],
+      exitCode: 0,
+      startedAt: '2026-12-20T06:00:00Z',
+      directory: 'config/outside-runs',
+      scenario: 'smoke',
+      env: {},
+      environment: SAMPLE_ENV,
+    },
+  });
+  const badDirRunBytes = Buffer.from(`${JSON.stringify(badDirRunRec, null, 2)}\n`, 'utf8');
+  mkdirSync(join(badRunDirBundle, 'records', commit), { recursive: true });
+  writeFileSync(join(badRunDirBundle, 'records', commit, `${badDirRunRec.id}.json`), badDirRunBytes);
+  writeFileSync(
+    join(badRunDirBundle, 'manifest.json'),
+    JSON.stringify({
+      schemaVersion: SCHEMA_VERSIONS.IMPORT_MANIFEST,
+      commit,
+      createdAt: '2026-12-20T06:01:00Z',
+      platforms: ['darwin-arm64'],
+      records: [
+        {
+          id: badDirRunRec.id,
+          path: `records/${commit}/${badDirRunRec.id}.json`,
+          sha256: createHash('sha256').update(badDirRunBytes).digest('hex'),
+        },
+      ],
+      artifacts: [],
+    }),
+  );
+  await assert.rejects(
+    () => verifyImportBundle(badRunDirBundle, commit),
+    err => err instanceof SchemaError && err.exitCode === 3,
+  );
+
+  // platform / scenario 필터링 exportBundle 검증:
+  // - smoke 시나리오의 run, observation, verdict 및 공유 code 레코드는 포함
+  // - 같은 공유 code 레코드를 참조하는 다른 시나리오(other)의 run/obs/verdict와 타 플랫폼 verdict는 제외
+  const sharedCodeRec = makeRecord({
+    kind: 'code',
+    commit,
+    limits: [],
+    at: { path: 'src/app.ts', lines: [1, 1] },
+  });
+  const smokeSharedVerdict = makeRecord({
+    kind: 'verdict',
+    commit,
+    criterion: { kind: 'test', label: 'smoke shared code check' },
+    condition: 'shared code condition',
+    evidenceIds: [obsRec.id, sharedCodeRec.id],
+    platform: 'darwin-arm64',
+    outcome: 'pass',
+    limits: [],
+  });
+  const smokeOtherPlatformVerdict = makeRecord({
+    kind: 'verdict',
+    commit,
+    criterion: { kind: 'test', label: 'smoke linux verdict' },
+    condition: 'linux check',
+    evidenceIds: [obsRec.id],
+    platform: 'linux-amd64',
+    outcome: 'pass',
+    limits: [],
+  });
+  const otherRunDirRel = `runs/${commit}/other/20261220T060500Z`;
+  const otherRunDirHost = join(srcRepo, '.unfold-lens', ...otherRunDirRel.split('/'));
+  mkdirSync(join(otherRunDirHost, 'process'), { recursive: true });
+  writeFileSync(join(otherRunDirHost, 'process', 'stdout'), 'other=ok\n');
+  const otherRunRec = makeRecord({
+    kind: 'run',
+    commit,
+    limits: [],
+    at: {
+      tool: 'node',
+      version: 'v24.0.0',
+      command: ['node', 'other.js'],
+      exitCode: 0,
+      startedAt: '2026-12-20T06:05:00Z',
+      directory: otherRunDirRel,
+      scenario: 'other',
+      env: { NODE_ENV: 'test' },
+      environment: SAMPLE_ENV,
+    },
+  });
+  const otherObsRec = makeRecord({
+    kind: 'observation',
+    commit,
+    from: otherRunRec.id,
+    limits: [],
+    at: { file: 'process/stdout', lines: [1, 1] },
+  });
+  const otherVerdictRec = makeRecord({
+    kind: 'verdict',
+    commit,
+    criterion: { kind: 'test', label: 'other scenario test' },
+    condition: 'other condition',
+    evidenceIds: [otherObsRec.id, sharedCodeRec.id],
+    platform: 'darwin-arm64',
+    outcome: 'pass',
+    limits: [],
+  });
+  for (const extra of [
+    sharedCodeRec,
+    smokeSharedVerdict,
+    smokeOtherPlatformVerdict,
+    otherRunRec,
+    otherObsRec,
+    otherVerdictRec,
+  ]) {
+    await srcStore.putRecord(extra);
+  }
+
+  // scenario 단독 필터: smoke 관련 verdict(darwin/linux 모두) 포함, other 시나리오 레코드 전부 제외
+  const scenarioOnlyDir = mkdtempSync(join(tmpdir(), 'unfold-lens-scenario-only-'));
+  t.after(() => rmSync(scenarioOnlyDir, { recursive: true, force: true }));
+  const scenarioOnlyExport = await srcStore.exportBundle(commit, scenarioOnlyDir, {
+    scenario: 'smoke',
+  });
+  const scenarioOnlyIds = new Set(scenarioOnlyExport.manifest.records.map(r => r.id));
+  assert.ok(scenarioOnlyIds.has(runRec.id));
+  assert.ok(scenarioOnlyIds.has(obsRec.id));
+  assert.ok(scenarioOnlyIds.has(verdictRec.id));
+  assert.ok(scenarioOnlyIds.has(smokeSharedVerdict.id));
+  assert.ok(scenarioOnlyIds.has(smokeOtherPlatformVerdict.id));
+  assert.ok(scenarioOnlyIds.has(sharedCodeRec.id));
+  assert.equal(scenarioOnlyIds.has(otherRunRec.id), false);
+  assert.equal(scenarioOnlyIds.has(otherObsRec.id), false);
+  assert.equal(scenarioOnlyIds.has(otherVerdictRec.id), false);
+  assert.equal((await verifyImportBundle(scenarioOnlyDir, commit)).commit, commit);
+
+  // scenario + platform 복합 필터: darwin-arm64 smoke verdict는 포함, linux-amd64 verdict 및 other 시나리오는 제외
   const filteredBundleDir = mkdtempSync(join(tmpdir(), 'unfold-lens-filtered-'));
   t.after(() => rmSync(filteredBundleDir, { recursive: true, force: true }));
   const filteredExport = await srcStore.exportBundle(commit, filteredBundleDir, {
     platform: 'darwin-arm64',
     scenario: 'smoke',
   });
-  assert.ok(filteredExport.manifest.records.some(r => r.id === runRec.id));
-  assert.ok(filteredExport.manifest.records.some(r => r.id === obsRec.id));
+  const filteredIds = new Set(filteredExport.manifest.records.map(r => r.id));
+  assert.ok(filteredIds.has(runRec.id));
+  assert.ok(filteredIds.has(obsRec.id));
+  assert.ok(filteredIds.has(verdictRec.id));
+  assert.ok(filteredIds.has(smokeSharedVerdict.id));
+  assert.ok(filteredIds.has(sharedCodeRec.id));
+  assert.equal(filteredIds.has(smokeOtherPlatformVerdict.id), false);
+  assert.equal(filteredIds.has(otherRunRec.id), false);
+  assert.equal(filteredIds.has(otherObsRec.id), false);
+  assert.equal(filteredIds.has(otherVerdictRec.id), false);
   const verifiedFiltered = await verifyImportBundle(filteredBundleDir, commit);
   assert.equal(verifiedFiltered.commit, commit);
+
+  // importBundle 선검사(원자성) 회귀 테스트:
+  // 대상 저장소에 충돌하는 레코드가 이미 있으면 어떤 산출물도 쓰지 않고 전체 반입을 거부해야 한다
+  const conflictRepo = mkdtempSync(join(tmpdir(), 'unfold-lens-conflict-'));
+  t.after(() => rmSync(conflictRepo, { recursive: true, force: true }));
+  runGit(conflictRepo, 'init', '-b', 'main');
+  const conflictStore = openLensStore(conflictRepo);
+  await conflictStore.init();
+
+  const conflictingRecordPath = join(
+    conflictRepo,
+    '.unfold-lens',
+    'records',
+    commit,
+    `${verdictRec.id}.json`,
+  );
+  mkdirSync(join(conflictingRecordPath, '..'), { recursive: true });
+  writeFileSync(
+    conflictingRecordPath,
+    `${JSON.stringify({ ...verdictRec, limits: ['pre-existing-conflict'] }, null, 2)}\n`,
+  );
+
+  await assert.rejects(
+    () => conflictStore.importBundle(filteredBundleDir, commit, { dryRun: true }),
+    err => err instanceof CorruptionError && err.exitCode === 3,
+  );
+  await assert.rejects(
+    () => conflictStore.importBundle(filteredBundleDir, commit),
+    err => err instanceof CorruptionError && err.exitCode === 3,
+  );
+  // 충돌로 거부됐으므로 산출물(runs/<commit>/...)과 다른 신규 레코드가 전혀 기록되지 않았어야 한다
+  assert.equal(existsSync(join(conflictRepo, '.unfold-lens', 'runs', commit)), false);
+  assert.equal(
+    existsSync(join(conflictRepo, '.unfold-lens', 'records', commit, `${runRec.id}.json`)),
+    false,
+  );
+
+  // 산출물 충돌 시에도 어떤 레코드나 다른 파일도 부분 반입되지 않아야 한다
+  const artifactConflictRepo = mkdtempSync(join(tmpdir(), 'unfold-lens-art-conflict-'));
+  t.after(() => rmSync(artifactConflictRepo, { recursive: true, force: true }));
+  runGit(artifactConflictRepo, 'init', '-b', 'main');
+  const artifactConflictStore = openLensStore(artifactConflictRepo);
+  await artifactConflictStore.init();
+  const existingStdout = join(artifactConflictRepo, '.unfold-lens', ...runDirRel.split('/'), 'process', 'stdout');
+  mkdirSync(join(existingStdout, '..'), { recursive: true });
+  writeFileSync(existingStdout, 'conflicting-stdout\n');
+  await assert.rejects(
+    () => artifactConflictStore.importBundle(filteredBundleDir, commit),
+    err => err instanceof CorruptionError && err.exitCode === 3,
+  );
+  assert.equal((await artifactConflictStore.loadCommitRecords(commit)).records.length, 0);
+  assert.equal(readFileSync(existingStdout, 'utf8'), 'conflicting-stdout\n');
 
   // Windows LongPathsEnabled 진단 헬퍼 확인
   const macDiag = await checkWindowsLongPaths({ platform: 'darwin' });

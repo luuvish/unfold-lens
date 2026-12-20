@@ -713,6 +713,18 @@ export async function verifyImportBundle(
           { path: `${safeRel}#at.environment` },
         );
       }
+      if (validatedRecord.kind === 'run') {
+        const safeDir = assertSafeRelativePosixPath(
+          validatedRecord.at.directory,
+          `${safeRel}#at.directory`,
+        );
+        if (!safeDir.startsWith(`runs/${safeCommit}/`)) {
+          throw new SchemaError(
+            `Run record '${validatedRecord.id}' directory '${safeDir}' must reside under 'runs/${safeCommit}/'`,
+            { path: `${safeRel}#at.directory` },
+          );
+        }
+      }
     }
 
     warnings.push(...scanSecretPatterns(text, { path: safeRel }));
@@ -2086,6 +2098,8 @@ export class LensStore {
     let selectedIds: Set<string>;
     if (options.platform !== undefined || options.scenario !== undefined) {
       selectedIds = new Set<string>();
+      const selectedRunAndObsIds = new Set<string>();
+
       for (const record of recordSet.records) {
         if (options.scenario !== undefined) {
           if (record.kind === 'run' && record.at.scenario === options.scenario) {
@@ -2094,23 +2108,37 @@ export class LensStore {
               recordMatchesPlatform(record, options.platform)
             ) {
               selectedIds.add(record.id);
+              selectedRunAndObsIds.add(record.id);
             }
           }
           continue;
         }
         if (options.platform !== undefined && recordMatchesPlatform(record, options.platform)) {
           selectedIds.add(record.id);
+          if (record.kind === 'run') {
+            selectedRunAndObsIds.add(record.id);
+          }
         }
       }
 
-      // 선택된 run에서 생성된 observation과 선택된 레코드의 선행(from)·근거(evidenceIds) 폐포를 포함한다.
+      // 선택된 run에서 생성된 observation, 해당 run/observation에 근거한 verdict,
+      // 그리고 선택된 레코드의 선행(from)·근거(evidenceIds)·definitionId·specificationId 폐포를 포함한다.
+      // (공유 code/doc 레코드만 겹치는 다른 시나리오의 verdict는 끌고 오지 않는다.)
       let grew = true;
       while (grew) {
         grew = false;
         for (const record of recordSet.records) {
           if (selectedIds.has(record.id)) {
-            if (record.from !== undefined && recordSet.byId.has(record.from) && !selectedIds.has(record.from)) {
+            if (
+              record.from !== undefined &&
+              recordSet.byId.has(record.from) &&
+              !selectedIds.has(record.from)
+            ) {
               selectedIds.add(record.from);
+              const parent = recordSet.byId.get(record.from);
+              if (parent && (parent.kind === 'run' || parent.kind === 'observation')) {
+                selectedRunAndObsIds.add(parent.id);
+              }
               grew = true;
             }
             if (record.kind === 'verdict') {
@@ -2128,13 +2156,34 @@ export class LensStore {
                 selectedIds.add(record.definitionId);
                 grew = true;
               }
+              if (
+                record.criterion.kind === 'specification' &&
+                recordSet.byId.has(record.criterion.specificationId) &&
+                !selectedIds.has(record.criterion.specificationId)
+              ) {
+                selectedIds.add(record.criterion.specificationId);
+                grew = true;
+              }
             }
           } else if (
             record.kind === 'observation' &&
-            selectedIds.has(record.from)
+            selectedRunAndObsIds.has(record.from)
           ) {
             selectedIds.add(record.id);
+            selectedRunAndObsIds.add(record.id);
             grew = true;
+          } else if (record.kind === 'verdict') {
+            const platformMatches =
+              options.platform === undefined ||
+              record.platform === undefined ||
+              record.platform === options.platform;
+            const tiedToSelectedRunOrObs =
+              (record.from !== undefined && selectedRunAndObsIds.has(record.from)) ||
+              record.evidenceIds.some(evId => selectedRunAndObsIds.has(evId));
+            if (platformMatches && tiedToSelectedRunOrObs) {
+              selectedIds.add(record.id);
+              grew = true;
+            }
           }
         }
       }
@@ -2258,6 +2307,7 @@ export class LensStore {
 
   /**
    * 외부 번들을 검증한 뒤 `.unfold-lens/runs/`와 `.unfold-lens/records/`에 불변 반입한다.
+   * 어떤 파일도 쓰기 전에 대상 저장소의 기존 산출물·레코드 충돌을 모두 선검사해 부분 반입을 방지한다.
    */
   async importBundle(
     bundleDir: string,
@@ -2266,6 +2316,38 @@ export class LensStore {
   ): Promise<ImportBundleResult> {
     const verified = await verifyImportBundle(bundleDir, expectedCommit);
     const dryRun = options.dryRun ?? false;
+
+    // 선검사: 기존 산출물(SHA-256) 및 기존 레코드(canonicalJson) 충돌 여부를 쓰기 전에 전수 확인한다.
+    for (const artifact of verified.artifacts) {
+      const destPath = toHostPath(this.lensRoot, artifact.path);
+      try {
+        const existingBytes = await readFile(toFsPath(destPath));
+        if (sha256Buffer(existingBytes) !== artifact.sha256) {
+          throw new CorruptionError(
+            `Conflicting artifact already exists at ${LENS_DIR_NAME}/${artifact.path}`,
+            { path: artifact.path },
+          );
+        }
+      } catch (err) {
+        if (getErrnoCode(err) !== 'ENOENT') throw err;
+      }
+    }
+
+    for (const record of verified.records) {
+      const recordPath = getRecordFilePath(this.targetRoot, record.commit, record.id);
+      try {
+        const existingRaw = await readFile(toFsPath(recordPath), 'utf8');
+        const existingParsed = parseJsonOrThrowCorruption(existingRaw, recordPath);
+        if (canonicalJson(existingParsed) !== canonicalJson(record)) {
+          throw new CorruptionError(
+            `Conflicting immutable record already exists at ${recordPath}`,
+            { expectedId: record.id, path: recordPath },
+          );
+        }
+      } catch (err) {
+        if (getErrnoCode(err) !== 'ENOENT') throw err;
+      }
+    }
 
     if (dryRun) {
       return {
