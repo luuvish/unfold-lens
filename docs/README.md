@@ -38,6 +38,7 @@
 | 사례 검토 | [19. 비공개 프로젝트 사례로 검토한 분석 모델](decisions/19-program-analysis-case-study.md) | 접점의 제공 조건, 검증 의무, 과거 시험 결과를 현재 판본에 적용하는 기준을 검토합니다. |
 | 기능 평가 | [20. 두 프로젝트로 검토한 개발 현황과 검증 커버리지](decisions/20-development-status-review.md) | 실제 기획·코드·검증 자료를 대조하고 1차 구현의 문서 수집과 현황판 조회 결과를 확인합니다. |
 | 보강 제안 | [21. 기존 검증 실태와 공백 분석](decisions/21-verification-practice-review.md) | 검증 방식·정의·실제 수행·확인 조건을 나누고, 근거가 부족한 범위를 보고합니다. |
+| 비교 조사 | [22. 경쟁 도구 레퍼런스와 비교 계획](decisions/22-competitive-references-and-comparison.md) | 기존 저장소와 실행 기록을 다루는 도구·서비스를 비교하고 동일 자료 평가 기준을 정리합니다. |
 | 구현 계획 | [재작성 구현 계획](milestones/reconstruction.md) | 기존 패키지별 변경 범위와 재사용 후보, RW-01~09의 선행 조건과 산출물을 확인합니다. |
 | 검증 계획 | [인수 시험과 전환 계획](milestones/reconstruction-checks.md) | 첫 구현 작업, 인수 시험 16개의 입력과 기대 결과, 분석 결과 형식과 조회 범위을 확인합니다. |
 | 요구사항 대응 | [기존 102개 조항과 신규 17개 요구](spec/reconstruction-requirements.md) | 작업과 인수 시험을 원래 조항까지 추적합니다. |
