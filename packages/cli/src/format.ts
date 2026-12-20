@@ -33,7 +33,8 @@ export function formatHelp(topic?: CliCommandName): string {
       '사용법:',
       '  unfold-lens <command> [options]',
       '',
-      '하위 명령 (11개):',
+      '하위 명령:',
+      '  analysis   항목·관계 기반 분석, 검토, 결과 조회와 비교 (analysis --help)',
       '  init       .unfold-lens/ 디렉터리 및 .gitignore(*) 초기화',
       '  doctor     git 상태, 언어·도구체인, Runner, 전역 캐시, Windows LongPaths 점검',
       '  collect    대상 커밋에서 L1 정적 또는 L3/L4 동적·증명 근거 레코드 수집',
@@ -68,6 +69,16 @@ export function formatHelp(topic?: CliCommandName): string {
   }
 
   const commandUsage: Record<CliCommandName, readonly string[]> = {
+    analysis: [
+      '사용법: unfold-lens analysis <작업> [--target <path>] [--json]',
+      '  scan [--commit <rev>] [--base <결과 ID>]  Git 원문을 정적으로 분석해 별도 결과 저장',
+      '  list                                      저장된 결과 ID 목록',
+      '  show --result <결과 ID> [--item <항목 ID>|--find <검색어>] [--format html|markdown]',
+      '  apply --result <결과 ID> --input <json>    관계 검토, 수행 기록과 계획 반입',
+      '  attach --result <결과 ID> --input <json>   collect --json으로 기록한 시험 연결',
+      '  diff --base <이전 결과 ID> --result <새 결과 ID>',
+      '  migrate --input <review-input.json>       1차 검토 입력의 복사본을 변환',
+    ],
     init: [
       '사용법: unfold-lens init [--force-config] [--target <path>] [--json]',
       '설명: .unfold-lens/ 디렉터리, .gitignore(*), 기본 config/env.json을 초기화하고 진입점을 감지한다.',

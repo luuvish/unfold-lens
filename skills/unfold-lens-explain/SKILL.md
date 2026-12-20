@@ -1,9 +1,27 @@
 ---
 name: unfold-lens-explain
-description: Unfold Lens의 review --json 결과와 불변 레코드를 바탕으로 하이브리드 설명 JSON(요약 문장, ComparisonCell.unknown을 포함한 ComparisonTable, FlowDiagram, verdict 포함 6종 basis, against/unknown)을 작성하고 unfold-lens explain --validate --json 위반 0건 통과까지 보완하는 전문 스킬.
+description: Unfold Lens의 analysis 결과 ID와 근거로 프로그램 구조, 구현 범위, 검증 미확인 사유, 개발 진행률과 성능 판정을 설명한다. 1차 설명 JSON 작성과 검증도 안내한다.
 ---
 
 # Unfold Lens 하이브리드 설명 작성·검증 가이드 (`unfold-lens-explain`)
+
+## 분석 결과 ID로 설명하기
+
+**읽기 전용**으로 `RESULT`를 고정하고 설명할 항목의 ID를 `ITEM`에 넣는다. 새 자료를 저장하거나 대상 프로그램을 실행하지 않는다.
+
+```sh
+unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --item "$ITEM" --json --non-interactive
+unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --format markdown --json --non-interactive
+```
+
+- 첫 명령은 선택한 항목과 그 이웃을 보여준다. `evaluation.coverage`의 분모는 전체 계획을 기준으로 한다. 집계의 다른 항목을 설명하려면 같은 결과 ID로 항목 필터를 풀고 조회한다. 두 번째 명령의 보고서는 `content`에 있다.
+- 사용자의 질문에 먼저 답하고 `commit`, `items`의 경로·줄 범위·근거 ID, `relations`의 조건·상태와 `runs`의 보고서·사건 번호를 연결한다. `candidate`는 추론으로 표시한다. 정적 호출을 실행 순서로 설명하지 않는다.
+- `evaluation.tasks`의 보고 상태와 완료 판정, `stages`의 진입과 통과를 구분한다. 시험의 통과를 전체 의무 충족으로 확대하지 않는다. `denominator`가 `null`이면 비율을 계산하지 않고 누락된 자료를 설명한다.
+- 성능은 `measurements`에서 비교 가능한 조건과 제외 사유를 읽고 `performance`의 절대 시간과 변화율을 따로 보고한다. 비교 기준이 없으면 회귀를 단정하지 않는다.
+
+## 1차 동작 자료를 사용하는 경우
+
+이하 설명 JSON 규약과 `explain --validate`는 1차 동작별 설명에만 적용한다. `analysis show`의 설명을 1차 검증에 통과한 산출물로 표시하지 않는다.
 
 이 스킬은 코어가 계산한 검토 데이터(`review --json`)와 불변 근거 레코드를 바탕으로, 처음 보는 사람도 쉽게 이해하면서 문장·비교표 셀·흐름도 노드/간선에서 실행 사건·구현 코드·명세 원문까지 바로 따라갈 수 있는 하이브리드 설명 JSON(`.unfold-lens/explanations/<commit>/<slug>.json`)을 작성하고 기계 검증을 통과시키는 절차를 정의한다.
 

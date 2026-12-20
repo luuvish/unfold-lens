@@ -1,9 +1,27 @@
 ---
 name: unfold-lens-compare
-description: Unfold Lens로 두 시나리오, 두 플랫폼(export/import 번들 통합 + unfold-lens diff --platforms --json), 또는 두 커밋(unfold-lens diff --base --head --json, reusable/outdated/orphaned 노후화, 실행 관찰·판정 비승계) 간 차이를 비교·분석하는 전문 스킬.
+description: Unfold Lens의 두 analysis 결과 ID를 비교해 변경된 항목, 근거, 재검토할 관계, 검증·성능 판정과 범위 차이를 설명한다. 기존 시나리오·플랫폼·커밋 비교도 지원한다.
 ---
 
 # Unfold Lens 시나리오·플랫폼·커밋 비교 가이드 (`unfold-lens-compare`)
+
+## 분석 결과 ID로 비교하기
+
+`BASE`와 `RESULT`에 비교할 **결과 ID 두 개**를 지정한다. 커밋이 같아도 보고서나 계획이 달라질 수 있다. 비교는 읽기 전용으로 수행하며 새 자료를 저장하거나 대상 프로그램을 실행하지 않는다.
+
+```sh
+unfold-lens analysis diff --target "$PROJECT" --base "$BASE" --result "$RESULT" --json --non-interactive
+unfold-lens analysis show --target "$PROJECT" --result "$BASE" --json --non-interactive
+unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --json --non-interactive
+```
+
+1. 양쪽 `commit`과 `scope`를 먼저 대조한다. `added`·`removed`·`changed`·`moved`를 구별하고 `relationsToReview`와 `possiblyAffected`는 영향 확인이 필요한 후보로 설명한다.
+2. `runsAdded`·`runsAbsent`와 `planChanged`를 확인한다. 한 결과에 없는 기록은 수행하지 않았다는 근거가 되지 않는다. 다른 판본의 통과를 현재 판본의 판정으로 승계하지 않는다.
+3. `before.coverage`와 `after.coverage`에서 `members`·`confirmed`·`remaining`을 대조해 분모 변화와 같은 대상의 진행을 나눈다. 성능은 측정 단위·환경·부하·기준 판본을 대조한 뒤 판정 근거를 연결한다.
+
+## 1차 동작 자료를 사용하는 경우
+
+이하 `diff --base --head`와 플랫폼·시나리오 비교 절차는 1차 자료에만 적용한다. `analysis diff`는 분석 결과 두 개를 대상으로 한다.
 
 이 스킬은 Unfold Lens에서 ① **동일 커밋의 두 시나리오 비교**, ② **동일 커밋의 크로스 플랫폼 비교(`export`/`import` + `diff` `mode: 'platform'`)**, ③ **두 커밋 간 변화·노후화 비교(`diff` `mode: 'commit'`)**를 수행하고 근거와 한계를 정직하게 보고하는 절차를 정의한다.
 

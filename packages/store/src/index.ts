@@ -7,3 +7,4 @@ export * from './integrity.js';
 export * from './lens-store.js';
 
 export type { ObservationAt as ObservationAddress } from '@unfold-lens/core';
+export * from './analysis-store.js';

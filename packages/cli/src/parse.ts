@@ -30,6 +30,7 @@ export const CLI_COMMANDS = [
   'diff',
   'report',
   'serve',
+  'analysis',
 ] as const;
 
 export type CliCommandName = (typeof CLI_COMMANDS)[number];
@@ -123,7 +124,16 @@ export type ParsedAnnotateCommand =
       readonly limits?: readonly string[];
     };
 
+export type AnalysisAction =
+  | { action: 'scan'; base?: string }
+  | { action: 'list' }
+  | { action: 'migrate'; input: string }
+  | { action: 'show'; result: string; item?: string; find?: string; format?: 'html' | 'markdown' }
+  | { action: 'apply' | 'attach'; result: string; input: string }
+  | { action: 'diff'; base: string; result: string };
+
 export type ParsedCliCommand =
+  | { readonly command: 'analysis'; readonly global: GlobalCliOptions; readonly payload: AnalysisAction }
   | { readonly command: 'help'; readonly topic?: CliCommandName; readonly global: GlobalCliOptions }
   | { readonly command: 'version'; readonly global: GlobalCliOptions }
   | { readonly command: 'init'; readonly global: GlobalCliOptions; readonly forceConfig: boolean }
@@ -824,6 +834,69 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   const remaining = located.remainingArgs;
 
   switch (command) {
+    case 'analysis': {
+      const { values, positionals } = runParseArgs(remaining, {
+        ...GLOBAL_OPTIONS_CONFIG,
+        result: { type: 'string' }, item: { type: 'string' }, input: { type: 'string' },
+        base: { type: 'string' }, format: { type: 'string' }, find: { type: 'string' },
+      }, command);
+      const global = extractGlobalOptions(values);
+      if (global.help) return { command: 'help', topic: command, global };
+      const [action] = positionals;
+      function option(key: string) {
+        const value = values[key];
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new CliUsageError('analysis ' + action + '에 --' + key + ' 값이 필요합니다.', 'analysis');
+        }
+        return value;
+      }
+      function accept(...keys: string[]) {
+        const bad = ['commit', 'profile', 'base', 'result', 'item', 'input', 'format', 'find']
+          .find(key => values[key] !== undefined && !keys.includes(key));
+        if (bad) throw new CliUsageError('analysis ' + action + '에서 --' + bad + ' 옵션을 지원하지 않습니다.', 'analysis');
+      }
+      if (positionals.length !== 1) throw new CliUsageError('analysis 하위 명령 한 개가 필요합니다.', command);
+      let payload: AnalysisAction;
+      switch (action) {
+        case 'scan':
+          accept('commit', 'base');
+          payload = { action, base: values.base === undefined ? undefined : option('base') };
+          break;
+        case 'list':
+          accept();
+          payload = { action };
+          break;
+        case 'attach':
+        case 'apply':
+          accept('result', 'input');
+          payload = { action, result: option('result'), input: option('input') };
+          break;
+        case 'migrate':
+          accept('input');
+          payload = { action, input: option('input') };
+          break;
+        case 'diff':
+          accept('result', 'base');
+          payload = { action, result: option('result'), base: option('base') };
+          break;
+        case 'show': {
+          accept('result', 'item', 'find', 'format');
+          if (values.item !== undefined && values.find !== undefined) {
+            throw new CliUsageError('--item과 --find는 함께 지정할 수 없습니다.', command);
+          }
+          const format = values.format;
+          if (format !== undefined && format !== 'html' && format !== 'markdown') {
+            throw new CliUsageError('--format은 html 또는 markdown이어야 합니다.', command);
+          }
+          payload = { action, result: option('result'), format,
+            find: values.find === undefined ? undefined : option('find'),
+            item: values.item === undefined ? undefined : option('item') };
+          break;
+        }
+        default: throw new CliUsageError('analysis --help에서 지원하는 하위 명령을 확인하세요.', command);
+      }
+      return { command, global, payload };
+    }
     case 'init': {
       const { values, positionals } = runParseArgs(
         remaining,

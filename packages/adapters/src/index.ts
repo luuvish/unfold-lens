@@ -31,3 +31,5 @@ export type {
   StaticAdapter,
   StaticFallbackStage,
 };
+
+export * from './analysis.js';

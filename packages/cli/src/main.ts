@@ -44,6 +44,7 @@ import {
   formatReviewResult,
 } from './format.js';
 import { parseCliArgs, type ParsedAnnotateCommand } from './parse.js';
+import { runAnalysisCommand } from './analysis.js';
 
 export interface CliIo {
   readonly stdout: (text: string) => void;
@@ -213,6 +214,9 @@ export async function runCli(
     };
 
     switch (parsed.command) {
+      case 'analysis':
+        io.stdout(await runAnalysisCommand(targetRoot, parsed.global, parsed.payload));
+        return EXIT_CODES.OK;
       case 'help': {
         const text = formatHelp(parsed.topic);
         if (isJson) {
@@ -436,6 +440,7 @@ export async function runCli(
           loadSnippets: false,
         });
         const handle = await startExplorerServer({
+          analysisRoot: targetRoot,
           store: prepared.store,
           host: parsed.host,
           port: parsed.port,
@@ -452,7 +457,7 @@ export async function runCli(
           if (isJson) {
             io.stdout(formatJson(info));
           } else {
-            io.stdout(`Unfold Lens 탐색 API 서버 실행 중: ${handle.url} (커밋: ${prepared.commit.slice(0, 12)})\n`);
+            io.stdout(`Unfold Lens 현황판 ${handle.url}/results (커밋 ${prepared.commit.slice(0, 12)})\n`);
           }
           writeStderrInfo(`Listening on ${handle.url} (GET /api/v1 read-only; press Ctrl+C to stop)`);
           await waitForShutdownSignal(io.signal);

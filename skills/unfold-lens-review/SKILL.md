@@ -1,9 +1,31 @@
 ---
 name: unfold-lens-review
-description: Unfold Lens의 doctor/collect/review --json 결과를 바탕으로 동작 후보를 발견·등록하고, specificationSearches·implementationSearches와 annotate(--upsert/--replace/--remove/--from-file)를 사용해 명세·구현·검증의 빈칸과 미확인을 정밀하게 드러내는 전문 스킬.
+description: Unfold Lens의 analysis 결과에서 조건별 명세·구현·검증을 대조하고 관계와 수행 근거, 평가 계획을 검토해 반입한다. 기존 동작별 review·annotate 절차도 지원한다.
 ---
 
 # Unfold Lens 완결성 검토·탐색·등록 가이드 (`unfold-lens-review`)
+
+## 분석 결과 ID로 검토하기
+
+`RESULT`에 선택한 결과 ID를 지정해 먼저 **읽기 전용**으로 원문 위치와 조사 범위를 확인한다. 검토만 요청받았다면 제안과 근거를 보고하고 종료한다. 누락된 수행을 확인하려고 대상 프로그램을 실행하지 않는다.
+
+```sh
+unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --json --non-interactive
+```
+
+1. `items`의 영역·종류·적용 조건을 읽고 `relations`의 양 끝과 `evidenceIds`를 대조한다. 이름이나 그룹만 같은 경우 `candidate`로 유지한다. `confirmed`에는 조건과 대응 이유가 필요하다.
+2. `runs`의 `itemId`에는 검증 절차를 지정한다. 시험 정의·단언과 실제 수행을 구별하고 보고서, 사건 번호, 수행 판본과 환경을 확인한다. 자료가 없을 때 `skipped`를 만들어 넣지 않는다.
+3. 검토 자료 저장을 요청받은 경우에만 대상과 `.unfold-lens/` 바깥의 `REVIEW_JSON`에 변경 사유 `reason`과 확인한 `relations`·`runs`·`plan`을 넣는다. [평가 입력 규약](../../doc/spec/evaluation-input.md)을 따른다. `plan`은 통째로 교체하므로 변경하지 않을 때는 생략한다.
+
+```sh
+unfold-lens analysis apply --target "$PROJECT" --result "$RESULT" --input "$REVIEW_JSON" --json --non-interactive
+```
+
+반환한 `id`를 새 조회에 사용한다. 반입 전후 결과 ID가 같으면 기존 내용이 유지됐다. `evaluation.obligations`의 `unlinked`는 절차 미연결이고 `missing-run`은 수행 미확인이다. 출처가 다르거나 판정이 상충하면 양측 근거를 남긴다.
+
+## 1차 동작 자료를 사용하는 경우
+
+이하 절차는 1차 `collect`·`annotate`·`review`를 사용하는 작업에만 적용한다. 결과 ID만 조회할 때는 수집과 등록 단계를 생략한다.
 
 이 스킬은 대상 git 저장소의 **특정 커밋**에서 명세·구현·관찰·검증이 동작별로 어떻게 이어지고 어디가 비었는지를 정밀하게 드러내고 좁히는 절차를 정의한다. 목적은 "좋은 말로 빈칸을 덮는 것"이 아니라, **기계가 결정적으로 재계산할 수 있는 검토 입력(`reviews/<commit>/`)**을 구축해 확인된 연결, 추론 후보, 범위 내 미발견, 미확인, 충돌 판정을 정직하게 분리하는 것이다.
 

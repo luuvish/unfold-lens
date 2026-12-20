@@ -21,3 +21,6 @@ export * from './orchestrator.js';
 export * from './workflows.js';
 
 export type { LensStore, PluginRegistry, ReviewInput, ReviewOutput };
+export * from './analysis.js';
+export * from './analysis-legacy.js';
+export * from './analysis-attach.js';

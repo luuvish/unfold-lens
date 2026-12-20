@@ -15,3 +15,7 @@ export {
   type SpecificationStatus,
 } from './review-core.js';
 export * from './explain-check.js';
+export * from './analysis.js';
+export * from './analysis-review.js';
+export * from './evaluation.js';
+export * from './analysis-view.js';

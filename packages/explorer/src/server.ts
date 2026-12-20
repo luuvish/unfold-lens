@@ -6,6 +6,7 @@ import {
 } from 'node:http';
 import { URL } from 'node:url';
 import {
+  analysisView,
   CorruptionError,
   SchemaError,
   isValidBehaviorId,
@@ -15,7 +16,8 @@ import {
   type ExplanationFile,
   type ReviewIssue,
 } from '@unfold-lens/core';
-import type { ArtifactSlice, LensStore } from '@unfold-lens/store';
+import { listAnalysisIds, readAnalysis, type ArtifactSlice, type LensStore } from '@unfold-lens/store';
+import { renderAnalysisHtml, renderAnalysisIndex } from './analysis-report.js';
 import {
   buildViewModel,
   type BehaviorView,
@@ -52,6 +54,8 @@ export type DiffProviderRequest = DiffProviderCommitRequest | DiffProviderPlatfo
 export type DiffProvider = (request: DiffProviderRequest) => Promise<unknown> | unknown;
 
 export interface ExplorerServerOptions {
+  /** 지정한 저장소의 결과 ID 조회와 정적 현황판을 추가한다. */
+  readonly analysisRoot?: string;
   /** 대상 저장소 읽기 전용 스토어 접근자 (`LensStore`). */
   readonly store: ExplorerStoreReader;
   /** 바인딩 호스트 (기본값: `'127.0.0.1'` — 루프백 읽기 전용 경계, `UL-UI-007`). */
@@ -279,6 +283,52 @@ function isHttpErrorResponse(value: unknown): value is HttpErrorResponse {
   );
 }
 
+async function serveAnalysis(
+  root: string, parts: string[], html: boolean, res: ServerResponse, query?: string,
+): Promise<void> {
+  if (parts.length === 0) {
+    const results = await listAnalysisIds(root);
+    if (html) sendAnalysisHtml(res, renderAnalysisIndex(results));
+    else sendJson(res, 200, { results });
+    return;
+  }
+  if (parts.length !== 1 && !(parts.length === 3 && parts[1] === 'items')) {
+    sendError(res, { status: 404, code: 'NOT_FOUND', message: '결과 조회 경로를 찾을 수 없습니다.' });
+    return;
+  }
+  const [id, , item] = parts;
+  if (!/^result_[a-f0-9]{64}$/.test(id) || (item !== undefined && !/^item_[a-f0-9]{64}$/.test(item))) {
+    sendError(res, { status: 400, code: 'INVALID_ID', message: '결과 또는 항목 ID가 잘못되었습니다.' });
+    return;
+  }
+  if (!(await listAnalysisIds(root)).includes(id)) {
+    sendError(res, { status: 404, code: 'RESULT_NOT_FOUND', message: '분석 결과가 없습니다.' });
+    return;
+  }
+  const snapshot = await readAnalysis(root, id);
+  if (item && !snapshot.items.some(i => i.id === item)) {
+    sendError(res, { status: 404, code: 'ITEM_NOT_FOUND', message: '해당 결과에 항목이 없습니다.' });
+    return;
+  }
+  const view = analysisView(snapshot, item, query);
+  if (!html) {
+    sendJson(res, 200, view);
+    return;
+  }
+  sendAnalysisHtml(res, renderAnalysisHtml(view, true));
+}
+
+function sendAnalysisHtml(res: ServerResponse, body: string) {
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  });
+  res.end(body);
+}
+
 /**
  * `/api/v1` 읽기 전용 HTTP 요청 리스너를 생성한다 (`UL-UI-005`, `UL-UI-006`, `UL-UI-007`).
  */
@@ -315,6 +365,10 @@ export function createExplorerRequestListener(
     const rawPathname = parsedUrl.pathname.replace(/\/+$/, '') || '/';
     const segments = rawPathname.split('/').slice(1); // ['api', 'v1', ...]
 
+    if (options.analysisRoot && segments[0] === 'results') {
+      return serveAnalysis(options.analysisRoot, segments.slice(1), true, res, parsedUrl.searchParams.get('q')?.trim() || undefined);
+    }
+
     if (segments[0] !== 'api' || segments[1] !== 'v1') {
       sendError(res, {
         status: 404,
@@ -322,6 +376,10 @@ export function createExplorerRequestListener(
         message: `Endpoint '${rawPathname}' was not found.`,
       });
       return;
+    }
+
+    if (options.analysisRoot && segments[2] === 'results') {
+      return serveAnalysis(options.analysisRoot, segments.slice(3), false, res, parsedUrl.searchParams.get('q')?.trim() || undefined);
     }
 
     // 1. GET /api/v1/commits

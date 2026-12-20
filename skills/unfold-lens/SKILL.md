@@ -1,9 +1,32 @@
 ---
 name: unfold-lens
-description: Unfold Lens로 대상 git 저장소의 동작을 수집·검토·설명·비교하는 통합 진입 스킬. 최초 진단(init/doctor)부터 수집(collect), 반출·반입(export/import), 완결성 검토(review/annotate), 하이브리드 설명 작성·검증(explain), 시나리오·플랫폼·커밋 비교(diff), 리포트·탐색 API(report/serve)까지 전체 흐름을 조율하고 역할별 전문 스킬로 위임한다.
+description: Unfold Lens로 Git 저장소의 구조, 구현과 명세의 대응, 개발 진행, 검증 범위와 성능 목표를 분석한다. analysis 결과를 조회·검토·비교하고 기존 동작 수집과 설명도 안내한다.
 ---
 
 # Unfold Lens 통합 분석 가이드
+
+## 분석 결과 ID로 작업하기
+
+기획·명세·구현·검증 중 사용자가 아는 항목에서 출발한다. 이미 저장한 분석 결과를 묻는다면 **읽기 전용**으로 진행한다. 예시의 `PROJECT`는 대상 저장소, `RESULT`는 선택한 결과 ID다. 여러 결과가 같은 커밋을 가리킬 수 있어 목록 순서만으로 최신 결과를 정하지 않는다.
+
+```sh
+unfold-lens analysis list --target "$PROJECT" --json --non-interactive
+unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --json --non-interactive
+```
+
+조사를 요청받았을 때만 `REV`에 대상 Git 판본을 지정해 새 결과를 저장한다. 정적 분석은 대상 프로그램을 실행하지 않는다. 시험 실행은 별도 요청으로 구분한다.
+
+```sh
+unfold-lens analysis scan --target "$PROJECT" --commit "$REV" --json --non-interactive
+```
+
+- `list`의 `results`에서 결과를 고르고 `show` 또는 `scan`이 반환한 `id`·`commit`·`scope`를 기록한다. `scope.excluded`와 `scope.limits`에서 조사 범위를 확인한다. `.unfold-lens/`를 직접 편집하지 않는다.
+- 관계와 수행 근거 검토는 `unfold-lens-review`, 설명과 지표 해석은 `unfold-lens-explain`, 두 결과의 차이는 `unfold-lens-compare` 절차를 따른다. 모두 같은 결과 ID와 선택한 항목 ID를 전달한다.
+- `analysis apply`는 검토 자료를 반입한다. 1차 `review-input.json` 복사본을 변환하려면 `analysis migrate --input`을 사용한다. 두 명령 모두 별도 쓰기 작업이다. 기존 결과에서 부족한 정보를 요청 없이 자동 보충하지 않는다.
+
+## 1차 동작 자료를 사용하는 경우
+
+아래 1~6절은 1차 수집과 동작별 설명을 요청한 경우에 적용한다. `analysis` 결과를 그대로 `review`나 `explain --validate`의 입력으로 사용하지 않는다.
 
 Unfold Lens는 분석 대상 git 저장소의 **특정 커밋**을 기준으로 소프트웨어 동작을 설명하고, 각 설명에서 검증 기록·구현 코드·명세 원문까지 양방향으로 따라갈 수 있게 하는 도구다. 이 스킬은 End-to-End 분석을 조율하는 통합 진입점이며, 단계별 세부 작업은 아래 3개 전문 스킬로 위임한다.
 

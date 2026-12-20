@@ -43,3 +43,4 @@ export {
 } from './diff.js';
 
 export type { LensStore, ReviewOutput };
+export * from './analysis-diff.js';

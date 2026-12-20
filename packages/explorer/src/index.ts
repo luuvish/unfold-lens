@@ -10,6 +10,7 @@ export * from './view-model.js';
 export * from './report-html.js';
 export * from './report-md.js';
 export * from './report-io.js';
+export * from './analysis-report.js';
 export * from './server.js';
 
 export type { ExplanationFile, LensStore, ReviewIssue, ReviewOutput };
