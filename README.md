@@ -8,14 +8,21 @@
 
 [저장소 완결성 검토 설계](doc/design/06-behavior-review-core.md)와 [코어의 입출력·연결 규칙](doc/design/07-core-input-output-and-link-rules.md)에 따라, 첫 [TypeScript 코어](src/review-core.ts)를 구현했다. 근거·연결·탐색 범위를 받아 동작별로 결과를 계산하고, 명세와 동작 양쪽에서 같은 연결을 따라 원본을 찾을 수 있다.
 
-- **실제 예제:** [elk-rs v0.12.7 Layered 모델 두 개](examples/elk-rs-layered/README.md)의 원본 위치, 기대 출력, 실행 기록을 손으로 연결했다. Rust 원본 테스트 2개가 통과했고, 공개 네이티브 빌드의 출력도 각 모델의 Java 기대 JSON과 일치했다. Java 자체는 재실행하지 않았다.
-- **확인한 경계:** 코어는 기준값 일치와 명세 부합을 구분한다. Coffman–Graham 모델은 상한 값을 명시하지 않아 레이어 상한의 검증 완료로 기록하지 않았다. 아래쪽 간선 모델도 별도 명세를 확인하지 못한 채로 남겼다.
-- **다음 작업:** 이 두 예제에서 반복한 근거 수집부터 자동화한다. 저장소 수집기, CLI, 화면은 아직 없다.
+- **실제 예제:** [elk-rs v0.12.7 Layered 모델 세 개](examples/elk-rs-layered/README.md)를 맥에서 대상 커밋으로 빌드해 실행했다. [수집 스크립트](examples/elk-rs-layered/collect.mjs)가 실행 결과에서 [레코드](doc/design/05-record-format.md)를 만들고, 동작과 근거의 연결은 손으로 적었다. 세 모델 모두 Rust 원본 테스트가 통과했고 N-API 출력이 Java 기대 JSON과 일치했다. Java 자체는 재실행하지 않았다.
+- **확인한 경계:** 코어는 기준값 일치와 명세 부합을 구분한다. 세 모델에서 명세 상태가 각각 연결됨, 연결 미확인, 선언한 범위에서 찾지 못함으로 나왔다. 명세 부합 판정은 아래쪽 간선 모델의 입력 하나에서만 나왔다. 구현 연결은 세 모델 모두 확인하지 못했다.
+- **다음 작업:** 수집 스크립트는 이 대상 전용이다. 임의의 저장소를 다루는 수집기, CLI, 화면은 아직 없다.
 
-별도 패키지 없이 Node.js 24에서 코어 테스트 3개와 실제 실행 기록 재생 테스트 1개를 확인할 수 있다. 이 명령은 Rust를 다시 실행하지 않는다.
+테스트는 설치 없이 Node.js 24에서 실행한다. 저장된 실행 기록을 코어에 다시 넣을 뿐이고 Rust를 다시 실행하지 않는다.
 
 ```sh
-node --test tests/review-core.test.mjs examples/elk-rs-layered/review.test.mjs
+node --test "tests/*.test.mjs" "examples/*/*.test.mjs"
+```
+
+타입 검사는 TypeScript를 설치한 뒤 실행한다. 패키지 관리자는 정하지 않았고 잠금 파일도 두지 않았다. 아래는 npm으로 확인한 명령이다.
+
+```sh
+npm install --no-package-lock
+npm run typecheck
 ```
 
 ## 프로젝트 구성

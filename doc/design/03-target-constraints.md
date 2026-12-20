@@ -116,7 +116,7 @@
 | 도구 | `.unfold-lens/` 밖에 만드는 것 | 상태 | 근거 |
 | --- | --- | --- | --- |
 | appmap-node | 설정 파일이 없을 때 만드는 기본 `appmap.yml`, 기본 출력 디렉터리 `tmp/appmap` | 후보. 위치를 돌릴 방법이 있는지 확인하지 않았다. | [README](https://github.com/getappmap/appmap-node/blob/4c20127acd695cc13f9480c670e1af685f24a035/README.md#L35-L41) |
-| 소스 트리 안에 산출물을 만드는 빌드 | 빌드 산출물 | 후보. 빌드 도구별로 확인하지 않았다. | 없음 |
+| 소스 트리 안에 산출물을 만드는 빌드 | 빌드 산출물 | 후보. Cargo는 출력 위치를 돌릴 수 있어 해당하지 않는다(아래 "실행해서 확인한 것"). 다른 빌드 도구는 확인하지 않았다. | 없음 |
 | 프로젝트 루트에 의존성을 설치하는 도구 | 의존성 디렉터리(`node_modules` 등) | 후보. 확인하지 않았다. | 없음 |
 | Lake (Lean) | `.lake/`의 의존성과 빌드 결과 | 후보. README에는 `packagesDir`와 `buildDir`가 패키지 설정 항목으로 나온다. 명령줄에서 바꾸는 방법은 README에서 찾지 못했다. | [README](https://github.com/leanprover/lean4/blob/3f84302a74a7ec717fe0abdb1ca7a5f2941fe666/src/lake/README.md#L186-L190) |
 
@@ -171,7 +171,11 @@
 
 이 문서에서 나온 질문은 모두 정했다. 남은 질문은 [레코드와 설명의 형식](05-record-format.md)의 같은 절에 있다.
 
+## 실행해서 확인한 것
+
+- Cargo 1.97.1(macOS arm64)에서 `CARGO_TARGET_DIR`를 `.unfold-lens/build/<커밋>/default`로 주고 `--locked`를 붙여 `cargo build`와 `cargo test`를 실행했다. 실행 뒤 대상에서 `git status --porcelain --ignored`에 `.unfold-lens/` 말고는 나오지 않았다. 대상은 [elk-rs 예제](../../examples/elk-rs-layered/README.md)의 커밋 하나다.
+
 ## 확인하지 않은 것
 
-- 예외 목록의 후보가 실제로 출력 위치를 돌릴 수 없는지. 도구를 실행해 보지 않았다.
-- Cargo가 빌드 산출물의 위치를 바꾸는 방법과 잠금 파일의 변경을 막는 방법. 이번에 원문을 확인하지 못했다.
+- 예외 목록의 후보가 실제로 출력 위치를 돌릴 수 없는지. 그 도구들을 실행해 보지 않았다.
+- Cargo 문서의 원문. 위 확인은 실행 결과이고, `CARGO_TARGET_DIR`와 `--locked`가 모든 경우에 대상을 바꾸지 않는다고 문서에서 확인한 것은 아니다.
