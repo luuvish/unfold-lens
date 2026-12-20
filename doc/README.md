@@ -28,6 +28,7 @@ Unfold Lens의 문서는 목적에 따라 세 디렉터리로 나눈다.
 4. [M4. 설명 생성기, 탐색 HTTP API, 정적 리포트와 스킬](milestones/M4-explorer-api-and-skills.md)
 5. [M5. 증분 분석, 통합 diff와 자기 적용(Dogfooding)](milestones/M5-incremental-diff-and-dogfooding.md)
 6. [M6. 2차 확장: 원격 실행, A2UI, 추가 언어와 단일 바이너리](milestones/M6-stage2-extensions.md)
+7. [Linux · Windows · 크로스 OS · CI 검증 계획 (보류)](milestones/cross-os-and-ci-plan.md)
 
 ## 설계 결정과 조사 기록 (`decisions/`)
 

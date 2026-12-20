@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 구현 완료 (Docker/Colima PoC-1·실환경 E2E 검증, 크로스 OS CI·온라인 도구 대기) |
+| 상태 | 구현 완료 (macOS·Docker/Colima PoC-1·실환경 E2E 검증 완료, 크로스 OS·CI 구현 보류) |
 | 선행 마일스톤 | [M2](M2-store-and-cli.md) + 아래 사전 PoC 게이트 통과 |
 | 대상 패키지 / 자산 | `@unfold-lens/toolchains`, `@unfold-lens/runners`, `@unfold-lens/adapters`, `unfold-lens collect` / `import` |
 | 포함 명세 ID | `UL-ARCH-003`, `UL-ARCH-005`, `UL-ARCH-011`, `UL-FEAT-001`, `UL-FEAT-006`, `UL-RUN-001`, `UL-RUN-002`, `UL-RUN-003`, `UL-RUN-005`, `UL-RUN-006`, `UL-RUN-007`, `UL-TOOL-001`, `UL-TOOL-002`, `UL-TOOL-003`, `UL-TOOL-004`, `UL-TOOL-005`, `UL-COL-001`, `UL-COL-002`, `UL-COL-003`, `UL-COL-004`, `UL-COL-005`, `UL-COL-006`, `UL-COL-007`, `UL-SAFE-003`, `UL-SAFE-005`, `UL-ACC-002`, `UL-ACC-004` |
@@ -16,9 +16,9 @@
 
 [08 문서 8절](../decisions/08-execution-environments-and-runners.md#8-확인하지-않은-것)과 [15 문서](../decisions/15-pre-implementation-spec-hardening.md)의 미검증 환경 가정을 소규모 임시 저장소에서 먼저 실증한다.
 
-- [ ] **PoC-1 (Container 마운트·권한·예외 오버레이):** *(부분 실증 — macOS Colima 실컨테이너 통과; 네이티브 Linux CI·Podman 대기)* Docker/Colima(`linux/arm64`, `alpine:3.22`)에서 대상 루트 `:ro` + `.unfold-lens/` `:rw` 중첩 마운트, `--network none`, virtiofs 소유권, 부재 `exceptionMounts`(`node_modules`) 생략·`limits` 기록 및 대상 무오염을 실증 완료; 네이티브 Linux 호스트 `--user uid:gid` 실실행은 [GitHub Actions CI](../../.github/workflows/ci.yml) `container-poc`(`ubuntu-latest`)에서, Podman은 별도 환경에서 확인 남음
+- [ ] **PoC-1 (Container 마운트·권한·예외 오버레이):** *(부분 실증 — macOS Colima 실컨테이너 통과; 네이티브 Linux·Podman 검증 보류)* Docker/Colima(`linux/arm64`, `alpine:3.22`)에서 대상 루트 `:ro` + `.unfold-lens/` `:rw` 중첩 마운트, `--network none`, virtiofs 소유권, 부재 `exceptionMounts`(`node_modules`) 생략·`limits` 기록 및 대상 무오염을 실증 완료; 네이티브 Linux 호스트 `--user uid:gid` 및 Podman 실실행은 [크로스 OS·CI 검증 계획](cross-os-and-ci-plan.md)에 보류 항목으로 정리
 - [ ] **PoC-2 (Python `uv` 비수정 격리):** *(부분 실증 — 오프라인 핵심 및 실 CLI L4 통과; 온라인 PyPI 도구 대기)* `UV_PROJECT_ENVIRONMENT` + `--frozen` + `PYTHONDONTWRITEBYTECODE=1` + `uv run --with` 격리 동작을 오프라인 더미 휠 및 실 CLI L4 실행으로 실증 완료; 실제 PyPI `debugpy`/`coverage`·`pytest -o cache_dir`는 온라인 환경에서 최종 확인 남음
-- [ ] **PoC-3 (`mise exec` 크로스 OS):** *(부분 실증 — macOS arm64 통과 및 CI 워크플로 정의; Linux·Windows 원격 CI 실행 대기)* macOS arm64 `spawn` 실증 완료 및 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) 3-OS 매트릭스 추가; 실제 GitHub Actions Linux·Windows `spawn` 실행 결과는 원격 CI에서 확인 남음
+- [ ] **PoC-3 (`mise exec` 크로스 OS):** *(부분 실증 — macOS arm64 통과; Linux·Windows 실실행 보류)* macOS arm64 `spawn` 실증 완료; Linux·Windows `spawn` 및 CI 매트릭스 실행은 [크로스 OS·CI 검증 계획](cross-os-and-ci-plan.md)으로 보류
 
 ## 작업 분해
 
@@ -98,5 +98,5 @@
     - **수정 후 실 Docker/Colima PoC-1 검증 (`alpine:3.22`, Colima virtiofs 공유 경로):**
       - `UNFOLD_LENS_LIVE_DOCKER=1 UNFOLD_LENS_DOCKER_IMAGE=alpine:3.22 node --test tests/container-live.test.mjs` → 종료 코드 `0` (`tests 2`, `pass 2`, `fail 0`).
       - 부재 `exceptionMounts`(`node_modules`, `tmpfs`) 포함 실 CLI `collect --level L4 --profile docker-arm64 --json` → 종료 코드 `0`(기존 `125` 해소), `alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f` 해석, `run.limits`에 `node_modules` 마운트 생략 및 호스트 도구체인 프로빙 생략 기록, 호스트 `node_modules` 미생성(`git status --porcelain --ignored` = `!! .unfold-lens/`), `run.at.environment.toolchains`에 호스트 macOS `node`/`cargo`/`rustc`/`python3` 누수 0건 확인.
-    - **CI·검증 스크립트:** [.github/workflows/ci.yml](../../.github/workflows/ci.yml)(`verify` 3-OS 매트릭스 + `container-poc` `ubuntu-latest`), [scripts/check-docs.mjs](../../scripts/check-docs.mjs), [scripts/verify-cross-platform.mjs](../../scripts/verify-cross-platform.mjs), [tests/cross-platform.test.mjs](../../tests/cross-platform.test.mjs), [tests/container-live.test.mjs](../../tests/container-live.test.mjs) 반영.
-  - **미확인·잔여 경계:** ① GitHub Actions에서의 실제 Linux(`ubuntu-latest`)·Windows(`windows-latest`) 원격 `verify` 및 `container-poc`(네이티브 Linux 호스트 `--user uid:gid` 소유권 포함) 실행, ② Podman 데몬 실실행, ③ 온라인 PyPI `pytest`/`coverage`/`debugpy`·`cargo-llvm-cov`·`scip-*`/LSP/DAP 실연동, ④ `elk-rs` 실저장소 대상 `unfold-lens collect` 재현은 아직 수행하지 않았다.
+    - **로컬 검증 스크립트·보류 계획:** [scripts/check-docs.mjs](../../scripts/check-docs.mjs), [scripts/verify-cross-platform.mjs](../../scripts/verify-cross-platform.mjs), [tests/cross-platform.test.mjs](../../tests/cross-platform.test.mjs), [tests/container-live.test.mjs](../../tests/container-live.test.mjs)를 유지하고, Linux·Windows·크로스 OS·CI 구현(`.github/workflows/ci.yml`)은 사용자 지시에 따라 제거·보류하여 [크로스 OS·CI 검증 계획](cross-os-and-ci-plan.md)으로 정리했다.
+  - **미확인·보류 경계:** ① Linux·Windows 실기 검증 및 원격 CI 실행(네이티브 Linux 호스트 `--user uid:gid` 소유권 포함 — [크로스 OS·CI 검증 계획](cross-os-and-ci-plan.md)으로 보류), ② Podman 데몬 실실행, ③ 온라인 PyPI `pytest`/`coverage`/`debugpy`·`cargo-llvm-cov`·`scip-*`/LSP/DAP 실연동, ④ `elk-rs` 실저장소 대상 `unfold-lens collect` 재현은 아직 수행하지 않았다.

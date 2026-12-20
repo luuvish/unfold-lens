@@ -6,7 +6,7 @@
 | 선행 마일스톤 | [M5](M5-incremental-diff-and-dogfooding.md) |
 | 대상 패키지 / 자산 | `@unfold-lens/runners`(`remote`/`vm`), `@unfold-lens/explorer`(A2UI 어댑터), `@unfold-lens/adapters`(6~22순위 언어), 단일 실행 바이너리 배포 |
 | 포함 명세 ID | `UL-RUN-004`, `UL-ARCH-008` *(2차 Node SEA)*, `UL-UI-005` *(2차 A2UI 어댑터)* |
-| 참고 문서 | [01 아키텍처](../spec/01-system-architecture.md), [04 수집기·Runner](../spec/04-collectors-and-runners.md), [05 설명·탐색기](../spec/05-explanation-and-explorer.md), [03 결정](../decisions/03-target-constraints.md), [12 결정](../decisions/12-plugins-and-implementation-search.md), [13 결정](../decisions/13-explanation-skills-and-explorer-api.md) |
+| 참고 문서 | [01 아키텍처](../spec/01-system-architecture.md), [04 수집기·Runner](../spec/04-collectors-and-runners.md), [05 설명·탐색기](../spec/05-explanation-and-explorer.md), [03 결정](../decisions/03-target-constraints.md), [12 결정](../decisions/12-plugins-and-implementation-search.md), [13 결정](../decisions/13-explanation-skills-and-explorer-api.md), [크로스 OS·CI 검증 계획 (보류)](cross-os-and-ci-plan.md) |
 
 ## 목표
 

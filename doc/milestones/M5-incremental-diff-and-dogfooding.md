@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 구현 완료 (102/102 `UL-*` 자동 자기 적용 검증, 크로스 OS CI 실실행 대기) |
+| 상태 | 구현 완료 (102/102 `UL-*` 자동 자기 적용 검증 완료, 크로스 OS·CI 구현 보류) |
 | 선행 마일스톤 | [M3](M3-runners-toolchains-and-adapters.md), [M4](M4-explorer-api-and-skills.md) |
 | 대상 패키지 / 자산 | `@unfold-lens/incremental`, `unfold-lens diff`, `GET /api/v1/diff`, Unfold Lens 자기 적용 검증 |
 | 포함 명세 ID | `UL-FEAT-007`, `UL-INC-001`, `UL-INC-002`, `UL-INC-003`, `UL-INC-004`, `UL-INC-005`, `UL-ACC-003` |
@@ -60,9 +60,9 @@
     - [doc/spec/](../spec/README.md) `01`~`06`의 전체 **102/102 `UL-*` 명세 정의**(6개 문서, 12개 접두사, `specRevision` 1~3, 1-indexed 줄 범위)를 수집된 `doc` 레코드와 1:1 대조하고, 6개 명세 영역 대표 동작·`doc`/`code`/`check`/`verdict` 연결·`implementationSearches`·의도적 빈칸 노출을 등록해 `review --json`(`issues: []`, 4축 비병합 보존, `bySpecification` 역방향 동일 `Link`), 하이브리드 설명 검증(`violations: []`, `warnings: []`), 정적 HTML/MD 양방향 앵커·`sharedCodeIds`, `/api/v1` `GET` `200`/`POST` `405`, 최종 임시 클론 `git status --porcelain --ignored` = `!! .unfold-lens/`(원본 저장소 무변경 및 임시 디렉터리 완전 정리)를 검증했다.
   - **실환경 다중 커밋 증분·`diff` 및 문서·결정성 CI 검증:**
     - JS 2커밋 표본 저장소(`C1 → C2`, 소스 수정 + 명세 판본 상향 + 미변경 항목 유지)에서 실 CLI `collect` → `diff --base C1 --head C2 --json` 실행 시 수정 파일·판본 상향 연결 `outdated`, 미변경 정적 연결 `reusable`, 실행 `observation`/`verification` 및 관찰 의존 `implementation` 연결 `outdated`(`UL-INC-005`), `C1` `records/`+`reviews/` SHA-256 100% 불변(`UL-INC-002`)을 확인했다.
-    - [scripts/check-docs.mjs](../../scripts/check-docs.mjs)(`npm run check:docs`), [scripts/verify-cross-platform.mjs](../../scripts/verify-cross-platform.mjs)(`npm run verify:determinism`, 골든 SHA-256 4종 일치, `UL-ACC-002`), [tests/cross-platform.test.mjs](../../tests/cross-platform.test.mjs), [tests/container-live.test.mjs](../../tests/container-live.test.mjs), [.github/workflows/ci.yml](../../.github/workflows/ci.yml)(`ubuntu-latest`/`macos-latest`/`windows-latest` Node 24 매트릭스 + `container-poc`)를 추가했다.
+    - [scripts/check-docs.mjs](../../scripts/check-docs.mjs)(`npm run check:docs`), [scripts/verify-cross-platform.mjs](../../scripts/verify-cross-platform.mjs)(`npm run verify:determinism`, 골든 SHA-256 4종 일치, `UL-ACC-002`), [tests/cross-platform.test.mjs](../../tests/cross-platform.test.mjs), [tests/container-live.test.mjs](../../tests/container-live.test.mjs)를 유지하고, Linux·Windows·크로스 OS·CI 워크플로 구현은 보류하여 [크로스 OS·CI 검증 계획](cross-os-and-ci-plan.md)으로 정리했다.
   - **통합 검증 실행 결과 (`main` 커밋 `7c68e04c76d49dc4cb2f1917686f24e8dfa8356e`, macOS arm64, Node.js `v26.15.1`):**
     - `npm run clean && npm run build`, `npm run typecheck`, `npm run check:deps`(11개 패키지·68개 소스·순환 0건), `npm run check:docs`(40개 마크다운·747개 상대 링크·`UL-*` 102/102 확정·마일스톤 102/102 매핑·위반 0건), `npm run verify:determinism`(골든 SHA-256 4종 일치) → 모두 종료 코드 `0`.
     - `npm test`(루프백 허용, `UNFOLD_LENS_LIVE_DOCKER` 미설정) → 종료 코드 `0` (`tests 130`, `pass 128`, `fail 0`, `skipped 2`).
     - `UNFOLD_LENS_LIVE_DOCKER=1 UNFOLD_LENS_DOCKER_IMAGE=alpine:3.22 node --test tests/container-live.test.mjs` → 종료 코드 `0` (`tests 2`, `pass 2`, `fail 0`).
-  - **미확인·잔여 경계:** ① GitHub Actions에서의 실제 Linux(`ubuntu-latest`)·Windows(`windows-latest`) 원격 CI 실행 및 실산출물 반입 기반 `diff --platforms` 실증(현재 `diffPlatforms`는 단위 테스트·합성 입력 및 로컬 macOS arm64 결정성 검증까지만 확인), ② 102개 `UL-*` 전 조항을 개별 동작으로 수동 교차 연결한 영구 기준 리포트 작성은 아직 수행하지 않았다.
+  - **미확인·보류 경계:** ① Linux·Windows 실기 검증, 원격 CI 실행 및 실산출물 반입 기반 `diff --platforms` 실증(현재 `diffPlatforms`는 단위 테스트·합성 입력 및 로컬 macOS arm64 결정성 검증까지만 확인 — [크로스 OS·CI 검증 계획](cross-os-and-ci-plan.md)으로 보류), ② 102개 `UL-*` 전 조항을 개별 동작으로 수동 교차 연결한 영구 기준 리포트 작성은 아직 수행하지 않았다.
