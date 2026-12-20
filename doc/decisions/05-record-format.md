@@ -4,7 +4,7 @@
 | --- | --- |
 | 상태 | 확정된 결정. 사용자의 위임으로 정했다. |
 | 결정일 | 2026-12-20 |
-| 구현 상태 | 식별자 계산은 [src/record.ts](../../src/record.ts)에 있다. [elk-rs 예제](../../examples/elk-rs-layered/README.md)의 수집 스크립트가 이 형식으로 `build`, `run`, `code`, `doc`, `observation` 레코드와 검증 판정을 만든다. `index`, `proof` 레코드와 설명 파일은 만들어 보지 않았다. |
+| 구현 상태 | 식별자 계산은 [src/record.ts](../../src/record.ts)에 있다. [elk-rs 예제](../../examples/elk-rs-layered/README.md)의 수집 스크립트가 이 형식으로 `build`, `run`, `code`, `doc`, `observation` 레코드와 검증 판정을 만든다. `index`, `proof` 레코드, 설명 파일, 그리고 [08 문서](08-execution-environments-and-runners.md)에서 추가한 `at.environment`·`verdict.platform`·POSIX 경로 정규화 처리는 아직 구현하지 않았다. |
 
 ## 결정
 
@@ -39,13 +39,16 @@
 
 ### 종류
 
-산출 레코드는 도구를 한 번 실행한 사실을 적는다. `index/`, `build/`, `runs/`에는 도구가 낸 파일만 있으므로 출처는 여기에 남는다.
+산출 레코드는 도구를 한 번 실행한 사실을 적는다. `env/`, `index/`, `build/`, `runs/`에는 도구가 낸 파일만 있으므로 출처와 실행 환경은 여기에 남는다.
 
 | `kind` | 가리키는 것 | `at`에 적는 것 |
 | --- | --- | --- |
-| `index` | 정적 색인을 만든 실행 | 도구, 판본, 명령, 종료 코드, 시작 시각, 산출물 디렉터리 |
+| `index` | 정적 색인을 만든 실행 | 도구, 판본, 명령, 종료 코드, 시작 시각, 산출물 디렉터리, 실행 환경(`environment`) |
 | `build` | 빌드 | 위와 같고 빌드 구성을 더한다. |
-| `run` | 시나리오 실행 한 번 | 위와 같고 시나리오 이름과 설정한 환경 변수를 더한다. 쓴 빌드는 `from`에 적는다. |
+| `run` | 시나리오 실행 한 번 | 위와 같고 시나리오 이름과 주입·허용 목록 환경 변수를 더한다. 쓴 빌드는 `from`에 적는다. |
+
+- `environment`에는 실제 실행이 일어난 OS, 아키텍처, Runner, 에뮬레이션 여부, 컨테이너 이미지 digest, 도구 버전, lockfile 해시 등을 적는다([실행 환경, 크로스 플랫폼과 도구체인 관리](08-execution-environments-and-runners.md) 4절).
+- macOS, Linux, Windows 어디에서 레코드를 만들어도 같은 내용이면 같은 `id`가 나오도록, 레코드 안의 모든 저장소 상대 경로(`at.path`, `at.file`, `at.directory`)는 POSIX 슬래시(`/`)로 정규화한다.
 
 근거 레코드는 설명의 문장이 가리키는 대상이다.
 
@@ -73,6 +76,7 @@
 | `condition` | 적용 조건. 어떤 입력과 설정에서 판정했는지 적는다. |
 | `evidenceIds` | 판정의 재료가 된 근거 레코드의 `id`. 하나 이상 있어야 한다. |
 | `definitionId` | 판정이 따른 검증 정의(`code` 레코드)의 `id`. 정의 없이 내린 판정에는 없다. |
+| `platform` | 선택. 판정이 확인된 대상 플랫폼(`<os>-<arch>`, 예: `linux-amd64`, `darwin-arm64`). Lean 증명처럼 플랫폼과 무관한 판정에는 생략할 수 있다. 상세 실행 환경은 `from`이 가리키는 `run` 레코드의 `at.environment`에 둔다([08 문서](08-execution-environments-and-runners.md) 4절). |
 | `outcome` | `pass`, `fail`, `not-run`. `not-run`은 그 조건의 실행이 없었다는 기록이다. |
 
 - `parity`와 `specification`을 나눈 것은 [분석·근거·검증의 경계](00-analysis-evidence-and-verification.md)가 구분한 원본 재현 비교와 명세 부합 검증이다. 기준 출력과 같다는 판정으로 명세 부합을 대신하지 않는다.
@@ -98,6 +102,9 @@
 | `code` | 구현에서 확인 | `code` |
 | `inference` | 구현에서 추론 | `code` |
 | `spec` | 명세에 적힘 | `doc` |
+| `verdict` | 검증 판정에서 확인 ([11 문서](11-schemas-and-review-storage.md)에서 추가) | `verdict` |
+
+- [11 문서](11-schemas-and-review-storage.md)에서 설명 파일에 필수 `schemaVersion`과 선택 구조화 블록 `comparisons`(비교표)·`diagrams`(흐름도)를 추가했다. 세부 스키마는 [03-data-and-schema.md](../spec/03-data-and-schema.md)에 있다.
 
 다음 규칙은 기계로 검사할 수 있다.
 
@@ -196,10 +203,10 @@
 
 ## 아직 정하지 않은 것
 
-- `at`의 세부 필드. 도구별 어댑터를 만들 때 정한다. elk-rs 예제가 쓴 필드(`url`, `pointer`, 인자 배열로 적은 명령)는 그 예제에 한정된다.
-- 설명 안에서 문장을 묶는 구조(기능 중심, 시나리오 중심, 결과 중심). [초기 구상](../origins/01-project-motivation.md)이 추천한 비교 실험을 해 보고 정한다.
-- 코드가 바뀌지 않은 부분의 레코드를 다음 커밋에서 이어 쓰는 방법. 변경 감지를 설계할 때 정한다.
-- 형식의 판 번호를 둘지.
+- `at`의 세부 필드. 산출 레코드의 `environment`와 저장소 상대 경로의 POSIX 정규화는 [08 문서](08-execution-environments-and-runners.md)와 [11 문서](11-schemas-and-review-storage.md)에서 확정했고, 도구별 어댑터 필드는 어댑터를 만들 때 정한다. elk-rs 예제가 쓴 필드(`url`, `pointer`, 인자 배열로 적은 명령)는 그 예제에 한정된다.
+- 설명 안에서 문장을 묶는 구조는 [13 문서](13-explanation-skills-and-explorer-api.md)에서 동작·기능 입구 + 하이브리드 구조로 확정했다.
+- 코드가 바뀌지 않은 부분의 레코드를 다음 커밋에서 이어 쓰는 방법은 [14 문서](14-incremental-diff-and-windows-paths.md)에서 명시적 승계(copy-on-verify) + 실행 판정 비승계 안전선으로 확정했다.
+- 형식의 판 번호(`schemaVersion`) 정책은 [11 문서](11-schemas-and-review-storage.md)에서 확정했다(비-레코드 영구 파일 필수, v1 레코드는 생략 시 v1 간주).
 - 판정을 내린 주체(도구, 사람)를 적는 필드. 지금은 `from`과 `limits`로만 드러난다.
 - Lean 증명에 특화된 표현. `proof`를 검증 연결의 대상으로 쓰는 것까지만 정했다.
 

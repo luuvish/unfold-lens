@@ -41,6 +41,8 @@
 
 같은 입력으로 다시 계산하면 같은 검토 결과를 얻어야 한다. 예전 결과를 수정해 빈칸을 없애는 대신, 새로 확보한 연결이나 탐색 범위·판정을 입력에 더해 다시 계산한다. 이전 관찰과 판정의 원본은 남긴다.
 
+- `verdict`에 선택 필드 `platform`이 있으면 코어는 `verifications`와 `conformance` 출력에 `platform`을 그대로 보존·전달한다. 1단계에서 코어는 플랫폼 간 비교 집계를 계산하지 않고, 실제 다중 플랫폼 수집 사례를 확보한 뒤 설계한다([실행 환경, 크로스 플랫폼과 도구체인 관리](08-execution-environments-and-runners.md) 4절).
+
 ## 첫 구현의 확인 기준
 
 수집기나 UI 없이 근거 레코드를 읽혀 확인한다. 같은 동작에 대해 **탐색 미완료와 범위 내 미발견**, **테스트 통과와 명세 부합**, **추론 연결과 확인 연결**이 각각 다른 결과를 내야 한다. 또한 명세와 동작 어느 쪽에서 출발해도 같은 연결을 거쳐 원본으로 돌아갈 수 있어야 한다.
@@ -60,7 +62,8 @@
 | 테스트 통과, 명세 부합 미확인 | `verifications`에 판정이 있고 `conformance`가 비어 있다. |
 | 명세 부합 또는 불일치 | `conformance[].outcome`이 `"pass"`, `"fail"`. 조건은 `conformance[].condition`에 있다. |
 
-- 구현 연결에는 탐색 범위 입력이 없다. 그래서 구현 쪽은 범위 내 미발견을 따로 내지 않고 `"unknown"`으로 둔다.
+- 구현 연결에는 첫 구현 당시 탐색 범위 입력이 없어 범위 내 미발견을 내지 않고 `"unknown"`으로 두었다. 이후 [12 문서](12-plugins-and-implementation-search.md)에서 `implementationSearches`와 `implementation: "not-found-in-scope"` 도입을 확정했으나, 아직 [src/review-core.ts](../../src/review-core.ts)에는 구현하지 않았다(별도 구현 작업).
 - 증명은 `proofs`로 따로 나온다. 증명에서 명세 부합을 바로 계산하지는 않는다.
+- [08 문서](08-execution-environments-and-runners.md)에서 확정한 `verdict.platform`과 `Conformance.platform` 보존·전달은 아직 [src/review-core.ts](../../src/review-core.ts)에 구현하지 않았다(별도 구현 작업).
 - 규칙마다 [tests/review-core.test.mjs](../../tests/review-core.test.mjs)에 지어낸 입력의 테스트가 있다.
 - 실제 대상에서는 [elk-rs 예제](../../examples/elk-rs-layered/README.md)에서 명세 연결됨, 연결 미확인, 범위 내 미발견, 명세 부합, 구현 연결 미확인이 나왔다. 명세 미확인, 검증 미실행, 실행 여부 미확인, 명세 불일치, 증명은 실제 대상에서 나온 적이 없다. 이 항목들은 이 예제에서 다룰 영역이 아니다.

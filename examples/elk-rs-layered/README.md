@@ -5,7 +5,7 @@
 | 파일 | 내용 |
 | --- | --- |
 | [collect.mjs](collect.mjs) | 대상을 빌드해 실행하고 레코드와 코어 입력을 만드는 스크립트. 이 대상 전용이다. |
-| [review-input.json](review-input.json) | 코어 입력. `evidence`와 `verifications`는 스크립트가 실행 결과에서 만든 [05번 형식](../../doc/design/05-record-format.md)의 레코드다. `behaviors`, `links`, `specificationSearches`는 사람이 대상을 읽고 스크립트 안에 적은 것이다. |
+| [review-input.json](review-input.json) | 코어 입력. `evidence`와 `verifications`는 스크립트가 실행 결과에서 만든 [05번 형식](../../doc/decisions/05-record-format.md)의 레코드다. `behaviors`, `links`, `specificationSearches`는 사람이 대상을 읽고 스크립트 안에 적은 것이다. |
 | `runs/` | 대상의 `.unfold-lens/runs/`에서 옮긴 표준 출력과 표준 오류. 관찰 레코드가 가리킨다. |
 | [review.test.mjs](review.test.mjs) | 위 입력을 코어에 넣어 결과를 확인하는 테스트 |
 
