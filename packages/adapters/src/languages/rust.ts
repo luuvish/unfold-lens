@@ -22,6 +22,7 @@ import type {
 } from '@unfold-lens/plugin-sdk';
 import {
   ImplementationSearchTracker,
+  applyDynamicFallbackProvenance,
   applyStaticFallbackProvenance,
   runDynamicFallbackLadder,
   runStaticFallbackLadder,
@@ -964,9 +965,15 @@ export function createRustDynamicAdapter(): DynamicAdapter {
         },
       });
 
+      const decoratedRecords = applyDynamicFallbackProvenance(
+        fallbackResult.value.records,
+        fallbackResult.stage,
+        { degradations: fallbackResult.degradations },
+      );
+
       return {
         stage: fallbackResult.stage,
-        records: fallbackResult.value.records,
+        records: decoratedRecords,
         limits: fallbackResult.limits,
       };
     },

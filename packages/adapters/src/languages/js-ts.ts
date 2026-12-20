@@ -23,6 +23,7 @@ import type {
 } from '@unfold-lens/plugin-sdk';
 import {
   ImplementationSearchTracker,
+  applyDynamicFallbackProvenance,
   applyStaticFallbackProvenance,
   runDynamicFallbackLadder,
   runStaticFallbackLadder,
@@ -879,29 +880,31 @@ export function createJsTsDynamicAdapter(): DynamicAdapter {
           } catch {
             covFiles = [];
           }
-          const sourceCache: Record<string, string> = {};
-          const commitFiles = (await listCommitFilesSafe(context)) ?? [];
-          for (const f of commitFiles) {
-            if (/\.[cm]?[jt]sx?$/.test(f)) {
-              const txt = await tryReadCommitText(context, f);
-              if (txt !== null) sourceCache[f] = txt;
+          if (covFiles.length > 0) {
+            const sourceCache: Record<string, string> = {};
+            const commitFiles = (await listCommitFilesSafe(context)) ?? [];
+            for (const f of commitFiles) {
+              if (/\.[cm]?[jt]sx?$/.test(f)) {
+                const txt = await tryReadCommitText(context, f);
+                if (txt !== null) sourceCache[f] = txt;
+              }
             }
-          }
-          for (const covFile of covFiles) {
-            const raw = await readTextFileSafe(path.join(v8CoverageHostDir, covFile));
-            if (raw === null) continue;
-            const parsedCov = parseV8Coverage(raw, {
-              commit: context.commit,
-              runId: runRec.id,
-              file: `v8-coverage/${covFile}`,
-              targetRoot: context.targetRoot,
-              sourceTexts: sourceCache,
-            });
-            if (parsedCov.observations.length > 0) {
-              coverageFound = true;
-              records.push(...parsedCov.observations);
+            for (const covFile of covFiles) {
+              const raw = await readTextFileSafe(path.join(v8CoverageHostDir, covFile));
+              if (raw === null) continue;
+              const parsedCov = parseV8Coverage(raw, {
+                commit: context.commit,
+                runId: runRec.id,
+                file: `v8-coverage/${covFile}`,
+                targetRoot: context.targetRoot,
+                sourceTexts: sourceCache,
+              });
+              if (parsedCov.observations.length > 0) {
+                coverageFound = true;
+                records.push(...parsedCov.observations);
+              }
+              limits.push(...parsedCov.limits);
             }
-            limits.push(...parsedCov.limits);
           }
         }
 
@@ -964,9 +967,15 @@ export function createJsTsDynamicAdapter(): DynamicAdapter {
         },
       });
 
+      const decoratedRecords = applyDynamicFallbackProvenance(
+        fallbackResult.value.records,
+        fallbackResult.stage,
+        { degradations: fallbackResult.degradations },
+      );
+
       return {
         stage: fallbackResult.stage,
-        records: fallbackResult.value.records,
+        records: decoratedRecords,
         limits: fallbackResult.limits,
       };
     },

@@ -2,7 +2,13 @@ import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Behavior } from '@unfold-lens/core';
 import type { AdapterContext } from '@unfold-lens/plugin-sdk';
-import { formatRunTimestamp, gitListCommitFiles, toPosixPath } from '@unfold-lens/store';
+import {
+  assertSafeRelativePosixPath,
+  formatRunTimestamp,
+  getRunsDir,
+  gitListCommitFiles,
+  toPosixPath,
+} from '@unfold-lens/store';
 import { toBehaviorSlug } from '../records.js';
 
 export interface StoreBackedAdapterContext extends AdapterContext {
@@ -62,7 +68,8 @@ export function splitLines(text: string): readonly string[] {
 
 /**
  * 실행 산출물 디렉터리(`runs/<commit>/<scenario>/<stamp>`)의 `.unfold-lens/` 기준 상대 경로와
- * 호스트 절대 경로를 함께 계산한다.
+ * 호스트 절대 경로를 `@unfold-lens/store`의 `getRunsDir()` 검증을 거쳐 안전하게 계산한다.
+ * `scenarioId`의 `..` 탈출이나 비정상 슬러그는 `runner.execute()` 호출 전에 `SchemaError`로 차단한다.
  */
 export function resolveRunOutputPaths(
   targetRoot: string,
@@ -70,8 +77,11 @@ export function resolveRunOutputPaths(
   scenarioId: string,
   runStamp: string = formatRunTimestamp(),
 ): { readonly relativeDir: string; readonly hostDir: string; readonly runStamp: string } {
-  const relativeDir = `runs/${commit}/${scenarioId}/${runStamp}`;
-  const hostDir = path.join(path.resolve(targetRoot), '.unfold-lens', ...relativeDir.split('/'));
+  const hostDir = getRunsDir(targetRoot, commit, scenarioId, runStamp);
+  const relativeDir = assertSafeRelativePosixPath(
+    `runs/${commit}/${scenarioId}/${runStamp}`,
+    'run.at.directory',
+  );
   return { relativeDir, hostDir, runStamp };
 }
 

@@ -6,13 +6,23 @@ import {
   ToolUnavailableError,
   isValidBehaviorId,
   validateScopeSearch,
+  type BuildRecord,
   type CodeRecord,
   type ImplementationSearch,
   type LinkConfidence,
+  type ObservationRecord,
+  type RunRecord,
   type SearchState,
+  type VerificationRecord,
 } from '@unfold-lens/core';
 import type { DynamicFallbackStage, StaticFallbackStage } from '@unfold-lens/plugin-sdk';
-import { createCodeRecord, dedupeLimits } from './records.js';
+import {
+  createCodeRecord,
+  createObservationRecord,
+  createRunRecord,
+  createVerdictRecord,
+  dedupeLimits,
+} from './records.js';
 
 /** 정적 구현 근거 4단계 대체 사다리 (`UL-COL-001`). */
 export const STATIC_FALLBACK_ORDER: readonly StaticFallbackStage[] = [
@@ -173,6 +183,105 @@ export function applyStaticFallbackProvenance(
     from: effectiveFrom,
     limits: [...record.limits, ...stageLimits],
   });
+}
+
+export type DynamicAdapterRecord =
+  | BuildRecord
+  | RunRecord
+  | ObservationRecord
+  | VerificationRecord;
+
+/**
+ * 동적 수집 결과 레코드(`run`, `observation`, `verdict`)에 동적 대체 사다리 출처·강등 `limits`를
+ * 영속 반영하고(`UL-COL-002`, `UL-COL-003`), 재계산된 `recordId()`로 `from`과 `evidenceIds`를 일관 재매핑한다.
+ */
+export function applyDynamicFallbackProvenance(
+  records: readonly DynamicAdapterRecord[],
+  stage: DynamicFallbackStage,
+  options: {
+    readonly degradations?: readonly StageDegradation[];
+  } = {},
+): readonly DynamicAdapterRecord[] {
+  const stageLimits = buildDynamicStageLimits(stage, options.degradations ?? []);
+  const idRemap = new Map<string, string>();
+  const remappedByOldId = new Map<string, DynamicAdapterRecord>();
+
+  // 1단계: build 레코드는 ID 유지
+  for (const rec of records) {
+    if (rec.kind === 'build') {
+      idRemap.set(rec.id, rec.id);
+      remappedByOldId.set(rec.id, rec);
+    }
+  }
+
+  // 2단계: run 레코드에 동적 단계/강등 limits 병합 및 recordId 재계산
+  for (const rec of records) {
+    if (rec.kind !== 'run') continue;
+    const updated = createRunRecord({
+      commit: rec.commit,
+      from: rec.from !== undefined ? (idRemap.get(rec.from) ?? rec.from) : undefined,
+      tool: rec.at.tool,
+      version: rec.at.version,
+      command: rec.at.command,
+      exitCode: rec.at.exitCode,
+      startedAt: rec.at.startedAt,
+      finishedAt: rec.at.finishedAt,
+      timedOut: rec.at.timedOut,
+      directory: rec.at.directory,
+      environment: rec.at.environment,
+      scenario: rec.at.scenario,
+      env: rec.at.env,
+      limits: [...rec.limits, ...stageLimits],
+    });
+    idRemap.set(rec.id, updated.id);
+    remappedByOldId.set(rec.id, updated);
+  }
+
+  // 3단계: observation 레코드의 from 재매핑 및 동적 단계/강등 limits 병합
+  for (const rec of records) {
+    if (rec.kind !== 'observation') continue;
+    const updated = createObservationRecord({
+      commit: rec.commit,
+      from: idRemap.get(rec.from) ?? rec.from,
+      file: rec.at.file,
+      lines: rec.at.lines,
+      pointer: rec.at.pointer,
+      eventId: rec.at.eventId,
+      eventIds: rec.at.eventIds,
+      signal: rec.at.signal,
+      timeRange: rec.at.timeRange,
+      timeUnit: rec.at.timeUnit,
+      coveredPath: rec.at.coveredPath,
+      coveredLines: rec.at.coveredLines,
+      limits: [...rec.limits, ...stageLimits],
+    });
+    idRemap.set(rec.id, updated.id);
+    remappedByOldId.set(rec.id, updated);
+  }
+
+  // 4단계: verdict 레코드의 from/evidenceIds/definitionId를 새 ID로 재매핑
+  for (const rec of records) {
+    if (rec.kind !== 'verdict') continue;
+    const updated = createVerdictRecord({
+      commit: rec.commit,
+      from: rec.from !== undefined ? (idRemap.get(rec.from) ?? rec.from) : undefined,
+      criterion: rec.criterion,
+      condition: rec.condition,
+      evidenceIds: rec.evidenceIds.map(id => idRemap.get(id) ?? id),
+      definitionId:
+        rec.definitionId !== undefined
+          ? (idRemap.get(rec.definitionId) ?? rec.definitionId)
+          : undefined,
+      platform: rec.platform,
+      outcome: rec.outcome,
+      limits: rec.limits,
+    });
+    idRemap.set(rec.id, updated.id);
+    remappedByOldId.set(rec.id, updated);
+  }
+
+  // 원래 순서를 유지해 반환한다.
+  return records.map(rec => remappedByOldId.get(rec.id) ?? rec);
 }
 
 export interface RunStaticFallbackOptions<T> {

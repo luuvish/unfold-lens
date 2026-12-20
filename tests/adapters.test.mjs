@@ -26,6 +26,7 @@ import {
   LCOV_UNINSTRUMENTED_LIMIT,
   PROCESS_BOUNDARY_ONLY_LIMIT,
   STATIC_FALLBACK_ORDER,
+  applyDynamicFallbackProvenance,
   applyStaticFallbackProvenance,
   buildJsTsCommandSpecs,
   buildLeanDriverScript,
@@ -690,14 +691,22 @@ test('DAP JSONL 파서는 stopped/stackTrace/variables/evaluate 메시지를 줄
       command: 'variables',
       body: { variables: [{ name: 'expired', value: 'true', type: 'boolean' }] },
     }),
-    JSON.stringify({ seq: 5, type: 'request', command: 'evaluate', arguments: { expression: 'user.role' } }),
     JSON.stringify({
-      seq: 6,
-      type: 'response',
-      request_seq: 5,
-      success: true,
-      command: 'evaluate',
-      body: { result: '"admin"', type: 'string' },
+      direction: 'outbound',
+      timestamp: '2026-12-20T06:00:00Z',
+      message: { seq: 5, type: 'request', command: 'evaluate', arguments: { expression: 'user.role' } },
+    }),
+    JSON.stringify({
+      direction: 'inbound',
+      timestamp: '2026-12-20T06:00:01Z',
+      message: {
+        seq: 6,
+        type: 'response',
+        request_seq: 5,
+        success: true,
+        command: 'evaluate',
+        body: { result: '"admin"', type: 'string' },
+      },
     }),
   ].join('\n');
 
@@ -709,6 +718,9 @@ test('DAP JSONL 파서는 stopped/stackTrace/variables/evaluate 메시지를 줄
   });
 
   assert.equal(parsed.messages.length, 6);
+  assert.equal(parsed.messages[1].direction, 'in');
+  assert.equal(parsed.messages[4].direction, 'out');
+  assert.equal(parsed.messages[5].direction, 'in');
   assert.equal(parsed.stops.length, 1);
   assert.equal(parsed.stops[0].reason, 'breakpoint');
   assert.equal(parsed.stackFrames[0].path, 'src/auth.ts');
@@ -981,9 +993,43 @@ test('Rust 어댑터는 Cargo.toml/toolchain 감지, suggested behaviors, CARGO_
     assert.equal(dynRes.stage, 'process-boundary');
     assert.ok(dynRes.limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT));
     assert.equal(capturedRequests[0].env?.CARGO_TARGET_DIR, specs.test.env.CARGO_TARGET_DIR);
-    assert.equal(dynRes.records.filter(r => r.kind === 'run').length, 1);
-    assert.equal(dynRes.records.filter(r => r.kind === 'verdict').length, 4);
+    const rustRuns = dynRes.records.filter(r => r.kind === 'run');
+    const rustObs = dynRes.records.filter(r => r.kind === 'observation');
+    const rustVerdicts = dynRes.records.filter(r => r.kind === 'verdict');
+    assert.equal(rustRuns.length, 1);
+    assert.equal(rustVerdicts.length, 4);
+    // 동적 대체 한계(PROCESS_BOUNDARY_ONLY_LIMIT)가 영속 run/observation 레코드에 보존되고 ID 참조가 일치한다.
+    assert.ok(rustRuns[0].limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT));
+    for (const obs of rustObs) {
+      assert.equal(obs.from, rustRuns[0].id);
+      assert.ok(obs.limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT));
+    }
+    const rustObsIds = new Set(rustObs.map(o => o.id));
+    for (const v of rustVerdicts) {
+      assert.equal(v.from, rustRuns[0].id);
+      assert.ok(v.evidenceIds.every(id => rustObsIds.has(id)));
+    }
     assertAllRecordsStrict(dynRes.records);
+
+    // 경로 탈출 scenario.id는 runner.execute 호출 전에 SchemaError로 즉시 차단한다.
+    const { runner: escapeRunner, capturedRequests: escapeReqs } = createMockRunner({ stdout: '' });
+    await assert.rejects(
+      () =>
+        dynAdapter.collect({
+          context: createStoreAdapterContext(store, repo.commit, {
+            platform: 'darwin-arm64',
+            runner: escapeRunner,
+          }),
+          scenario: {
+            schemaVersion: 'unfold-lens/scenario/1',
+            id: '../../../escaped',
+            label: '경로 탈출 시도',
+            command: specs.test.command,
+          },
+        }),
+      err => err instanceof SchemaError,
+    );
+    assert.equal(escapeReqs.length, 0);
   } finally {
     repo.cleanup();
   }
@@ -1258,16 +1304,26 @@ test('JS/TS 어댑터는 package.json/tsconfig 감지, bin/exports/scripts/test 
     assert.equal(dynRes.records.filter(r => r.kind === 'verdict').length, 4);
     assertAllRecordsStrict(dynRes.records);
 
-    // V8 커버리지 산출물이 없으면 1회만 실행하고 process-boundary로 강등해 내부 호출 미검증 한계를 남긴다.
+    // V8 커버리지 산출물이 없으면 1회만 실행하고 process-boundary로 강등해 내부 호출 미검증 한계를
+    // 영속 run/observation 레코드에 남기며 커밋 JS/TS 파일을 불필요하게 선행 읽기하지 않는다.
     const { runner: noCovRunner, capturedRequests: noCovReqs } = createMockRunner({
       stdout: tapStdout,
       exitCode: 0,
     });
+    let readCommitFileCalls = 0;
+    const baseCtx = createStoreAdapterContext(store, repo.commit, {
+      platform: 'darwin-arm64',
+      runner: noCovRunner,
+    });
+    const trackedCtx = {
+      ...baseCtx,
+      readCommitFile: async posixPath => {
+        readCommitFileCalls += 1;
+        return baseCtx.readCommitFile(posixPath);
+      },
+    };
     const degradedDyn = await dynAdapter.collect({
-      context: createStoreAdapterContext(store, repo.commit, {
-        platform: 'darwin-arm64',
-        runner: noCovRunner,
-      }),
+      context: trackedCtx,
       scenario: {
         schemaVersion: 'unfold-lens/scenario/1',
         id: 'unit-no-cov',
@@ -1276,9 +1332,23 @@ test('JS/TS 어댑터는 package.json/tsconfig 감지, bin/exports/scripts/test 
       },
     });
     assert.equal(noCovReqs.length, 1);
+    assert.equal(readCommitFileCalls, 0);
     assert.equal(degradedDyn.stage, 'process-boundary');
     assert.ok(degradedDyn.limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT));
+    const degradedRuns = degradedDyn.records.filter(r => r.kind === 'run');
+    const degradedObs = degradedDyn.records.filter(r => r.kind === 'observation');
+    const degradedVerdicts = degradedDyn.records.filter(r => r.kind === 'verdict');
+    assert.ok(degradedRuns[0].limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT));
+    assert.ok(degradedObs.every(o => o.from === degradedRuns[0].id && o.limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT)));
+    const degradedObsIds = new Set(degradedObs.map(o => o.id));
+    assert.ok(degradedVerdicts.every(v => v.from === degradedRuns[0].id && v.evidenceIds.every(id => degradedObsIds.has(id))));
     assertAllRecordsStrict(degradedDyn.records);
+
+    // applyDynamicFallbackProvenance 단독 호출 시 run/observation/verdict ID 재매핑 정합성 검증
+    const remapped = applyDynamicFallbackProvenance(degradedDyn.records, 'process-boundary', {
+      degradations: [{ stage: 'appmap', reason: 'test' }],
+    });
+    assertAllRecordsStrict(remapped);
   } finally {
     repo.cleanup();
   }
@@ -1344,11 +1414,13 @@ test('Python 어댑터는 pyproject.toml/uv.lock/requirements 감지, PYTHONDONT
     );
     assert.ok(specs.coverageRunPytest.env.COVERAGE_FILE?.includes('.unfold-lens/runs/'));
 
-    // pytest -v 출력 파싱
+    // pytest -v 출력 파싱 (공백 포함 parametrized ID 및 short summary 포함)
     const pytestStdout = [
-      'tests/test_auth.py::TestAuth::test_valid_token PASSED [ 33%]',
-      'tests/test_auth.py::test_expired_token FAILED [ 66%]',
+      'tests/test_auth.py::TestAuth::test_valid_token PASSED [ 25%]',
+      'tests/test_auth.py::test_login[valid user] PASSED [ 50%]',
+      'tests/test_auth.py::test_expired_token FAILED [ 75%]',
       'tests/test_auth.py::test_network_call SKIPPED (offline) [100%]',
+      'PASSED tests/test_auth.py::test_summary_only[admin user]',
     ].join('\n');
     const parsedPytest = parsePythonTestOutput(pytestStdout, {
       commit: repo.commit,
@@ -1358,8 +1430,10 @@ test('Python 어댑터는 pyproject.toml/uv.lock/requirements 감지, PYTHONDONT
     });
     assert.deepEqual(
       parsedPytest.verdicts.map(v => v.outcome),
-      ['pass', 'fail', 'not-run'],
+      ['pass', 'pass', 'fail', 'not-run', 'pass'],
     );
+    assert.equal(parsedPytest.tests[1].name, 'tests/test_auth.py::test_login[valid user]');
+    assert.equal(parsedPytest.tests[4].name, 'tests/test_auth.py::test_summary_only[admin user]');
     assertAllRecordsStrict([...parsedPytest.observations, ...parsedPytest.verdicts]);
 
     // unittest -v 출력 파싱
@@ -1410,8 +1484,32 @@ test('Python 어댑터는 pyproject.toml/uv.lock/requirements 감지, PYTHONDONT
         r => r.kind === 'observation' && r.at.coveredPath === 'src/demo_py/auth.py',
       ),
     );
-    assert.equal(dynRes.records.filter(r => r.kind === 'verdict').length, 3);
+    assert.equal(dynRes.records.filter(r => r.kind === 'verdict').length, 5);
     assertAllRecordsStrict(dynRes.records);
+
+    // Python coverage 미생성 시 process-boundary 강등 + 영속 run/observation limits 기록 검증
+    const { runner: pyBoundaryRunner } = createMockRunner({
+      stdout: pytestStdout,
+      exitCode: 0,
+    });
+    const pyDegraded = await dynAdapter.collect({
+      context: createStoreAdapterContext(store, repo.commit, {
+        platform: 'linux-amd64',
+        runner: pyBoundaryRunner,
+      }),
+      scenario: {
+        schemaVersion: 'unfold-lens/scenario/1',
+        id: 'py-boundary',
+        label: 'Python 경계 테스트',
+        command: ['python3', '-m', 'pytest', '-v'],
+      },
+    });
+    assert.equal(pyDegraded.stage, 'process-boundary');
+    const pyRuns = pyDegraded.records.filter(r => r.kind === 'run');
+    const pyObs = pyDegraded.records.filter(r => r.kind === 'observation');
+    assert.ok(pyRuns[0].limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT));
+    assert.ok(pyObs.every(o => o.from === pyRuns[0].id && o.limits.includes(PROCESS_BOUNDARY_ONLY_LIMIT)));
+    assertAllRecordsStrict(pyDegraded.records);
   } finally {
     repo.cleanup();
   }

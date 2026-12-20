@@ -22,6 +22,7 @@ import type {
 } from '@unfold-lens/plugin-sdk';
 import {
   ImplementationSearchTracker,
+  applyDynamicFallbackProvenance,
   applyStaticFallbackProvenance,
   runDynamicFallbackLadder,
   runStaticFallbackLadder,
@@ -276,12 +277,12 @@ export function parsePythonTestOutput(
   const tests: ParsedPythonTestCase[] = [];
   const seenNames = new Set<string>();
 
-  // pytest -v verbose 줄: `tests/test_auth.py::test_login PASSED [ 50%]`
+  // pytest -v verbose 줄: `tests/test_auth.py::test_login[valid user] PASSED [ 50%]`
   const pytestVerbosePattern =
-    /^([^\s]+\.py::[^\s]+)\s+(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)(?:\s+\(([^)]*)\))?(?:\s+\[\s*\d+%\])?$/;
-  // pytest -rA short summary 줄: `PASSED tests/test_auth.py::test_login`
+    /^([^\s]+\.py::.+?)\s+(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)(?:\s+\(([^)]*)\))?(?:\s+\[\s*\d+%\])?$/;
+  // pytest -rA short summary 줄: `PASSED tests/test_auth.py::test_login[valid user]`
   const pytestSummaryPattern =
-    /^(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\s+([^\s]+\.py::[^\s]+)(?:\s+-\s+(.*))?$/;
+    /^(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\s+([^\s]+\.py::.+?)(?:\s+-\s+(.*))?$/;
   // unittest -v 줄: `test_login (tests.test_auth.TestAuth.test_login) ... ok`
   const unittestPattern =
     /^([A-Za-z_]\w*\s+\([^)]+\))\s+\.\.\.\s+(ok|FAIL|ERROR|skipped(?:\s+['"](.*)['"])?|expected failure|unexpected success)$/i;
@@ -929,9 +930,15 @@ export function createPythonDynamicAdapter(): DynamicAdapter {
         },
       });
 
+      const decoratedRecords = applyDynamicFallbackProvenance(
+        fallbackResult.value.records,
+        fallbackResult.stage,
+        { degradations: fallbackResult.degradations },
+      );
+
       return {
         stage: fallbackResult.stage,
-        records: fallbackResult.value.records,
+        records: decoratedRecords,
         limits: fallbackResult.limits,
       };
     },

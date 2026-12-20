@@ -163,13 +163,16 @@ export function parseDapTranscript(
     }
 
     // 래퍼 형식 `{ direction, timestamp, message }`와 원시 DAP 메시지 모두 지원한다.
+    // `@unfold-lens/runners`의 `TranscriptEntry` (`'inbound' | 'outbound'`)와 축약형 (`'in' | 'out'`)을 모두 수용한다.
     let direction: 'in' | 'out' | undefined;
     let timestamp: string | undefined;
     let msgObj: Record<string, unknown> = parsed;
     if (isPlainObject(parsed.message) && typeof parsed.message.type === 'string') {
       msgObj = parsed.message;
-      if (parsed.direction === 'in' || parsed.direction === 'out') {
-        direction = parsed.direction;
+      if (parsed.direction === 'in' || parsed.direction === 'inbound') {
+        direction = 'in';
+      } else if (parsed.direction === 'out' || parsed.direction === 'outbound') {
+        direction = 'out';
       }
       if (typeof parsed.timestamp === 'string') {
         timestamp = parsed.timestamp;
