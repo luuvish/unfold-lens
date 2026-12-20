@@ -7,6 +7,30 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./detector": {
+      "types": "./dist/detector.d.ts",
+      "default": "./dist/detector.js"
+    },
+    "./tool-cache": {
+      "types": "./dist/tool-cache.d.ts",
+      "default": "./dist/tool-cache.js"
+    },
+    "./ambient": {
+      "types": "./dist/ambient.d.ts",
+      "default": "./dist/ambient.js"
+    },
+    "./uv": {
+      "types": "./dist/uv.d.ts",
+      "default": "./dist/uv.js"
+    },
+    "./mise": {
+      "types": "./dist/mise.d.ts",
+      "default": "./dist/mise.js"
+    },
+    "./provider": {
+      "types": "./dist/provider.d.ts",
+      "default": "./dist/provider.js"
     }
   },
   "files": [
