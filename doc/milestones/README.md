@@ -2,7 +2,7 @@
 
 ## 현재 계획
 
-[재작성 구현 계획](reconstruction.md)과 [인수 시험 및 전환 계획](reconstruction-checks.md)에서 새 설계의 작업 9개와 인수 시험 16개를 추적한다. **구현은 미착수**다. 첫 목표는 동작을 미리 등록하지 않은 출고 프로그램에서 거절 조건과 검증되지 않은 범위를 CLI로 확인하는 것이다.
+[재작성 구현 계획](reconstruction.md)의 첫 CLI 목표를 달성했다. [구현 및 검증 기록](reconstruction-progress.md)에서 실제 시험과 미지원 범위를 확인한다. [재작성 전 기준](reconstruction-baseline.md), [인수 시험](reconstruction-checks.md), [1차 검토 입력 이전과 복귀](reconstruction-legacy.md)를 함께 추적한다.
 
 | 순서 | 확인할 결과 |
 | --- | --- |

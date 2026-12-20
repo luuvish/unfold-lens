@@ -30,13 +30,15 @@
 
 ## 지금 진행하는 일
 
-[전체 구조](doc/spec/README.md)와 분석 데이터 명세를 기준으로 **[재작성 구현 계획](doc/milestones/reconstruction.md)**을 세웠습니다. 새 설계의 구현은 아직 시작하지 않았습니다.
+[재작성 구현 계획](doc/milestones/reconstruction.md)에 따라 **항목 단위 분석과 현황판을 구현했습니다.** 새 `analysis` 명령으로 동작 등록 없이 Markdown 규칙, JavaScript·TypeScript 구현과 시험을 조사할 수 있습니다.
 
-첫 목표는 동작을 미리 등록하지 않은 출고 프로그램을 분석하고, 새 CLI 프로세스에서 거절 조건과 검증이 남은 부분을 근거까지 다시 찾아보는 것입니다. [인수 시험과 전환 계획](doc/milestones/reconstruction-checks.md)에서 첫 작업과 단계별 기대 결과, 기존 자료를 보존하며 전환하는 방법을 확인할 수 있습니다.
+[실행 방법](doc/spec/analysis-cli.md) · [검증·개발 진행·성능 입력](doc/spec/evaluation-input.md) · [구현 결과와 남은 범위](doc/milestones/reconstruction-progress.md)
 
 ## 현재 코드를 실행하려면
 
-현재 [소스](packages/)와 [스킬](skills/)은 [1차 구현](doc/milestones/README.md)에 해당합니다. 동작별로 근거를 연결하고 CLI, HTML·Markdown 리포트, 읽기 전용 HTTP API로 살펴볼 수 있습니다. [저장된 elk-rs 예제](examples/elk-rs-layered/README.md)에서 실제 관찰과 명세 부합 판정의 차이를 확인할 수 있습니다.
+루트에서 빌드한 뒤 `node packages/cli/dist/bin.js analysis scan`으로 현재 커밋을 조사합니다. `node packages/cli/dist/bin.js serve`를 실행하고 안내된 `/results` 주소를 열면 결과를 탐색할 수 있습니다. 검토한 관계와 보고서는 별도로 반입합니다.
+
+[1차 구현](doc/milestones/README.md)의 기존 명령 11개와 저장 자료도 유지합니다. [공개 예제의 검토 입력 변환과 복귀](doc/milestones/reconstruction-legacy.md)는 별도 결과로 검증했습니다.
 
 Node.js 24 이상과 npm workspaces를 사용합니다. `npm test`에는 `127.0.0.1`에서 임시 HTTP 서버를 여는 테스트가 포함됩니다.
 

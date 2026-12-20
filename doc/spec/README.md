@@ -2,6 +2,8 @@
 
 [기본 개념](../decisions/16-program-analysis-and-explanation.md)에서 **프로그램 분석기·프로그램 현황판·사용자 도구**의 역할을 정했다. 아래의 데이터 전달 방식과 세부 기능은 **재구성 설계안**이다. 현재 코드에 적용되는 [1차 명세](#기존-구현의-명세)는 별도로 보존한다.
 
+현재 사용할 수 있는 [분석 CLI와 웹 조회](analysis-cli.md), [검증·계획·성능 입력](evaluation-input.md), [요구사항별 검증 조건](reconstruction-requirements.md)은 [구현 및 검증 기록](../milestones/reconstruction-progress.md)과 함께 읽는다.
+
 개발자는 [계획 항목과 설계 결정](analysis-data.md#기획과-개발-진행은-어디에-속하는가)을 출발점으로 선택할 수 있다. 각 작업의 인수 기준에서 명세·구현·검증을 대조한 결과가 [개발 상태와 검증 단계별 현황](development-status.md)으로 이어진다.
 
 ## 사용자가 질문하면 무엇이 일어나는가

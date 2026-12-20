@@ -1,0 +1,105 @@
+{
+  "reason": "UL2-ITEM-004 출고 예제의 구현 위치와 AT-04 수행 기록 대조",
+  "relations": [
+    {
+      "from": "item_577acc0c5140611fc1a5bb627465afaa5ed3d02df6bc7027a7006e2d77f5f9d6",
+      "to": "item_b6a03c66bd7516da5baa964a509c528d4760db03e9f9e1c87a42954507eae300",
+      "kind": "implements",
+      "state": "confirmed",
+      "condition": "출고 예제에서 동작을 등록하지 않고 조사한 뒤 보고서 두 건을 차례로 반입",
+      "reason": "커밋 원문을 읽고 동작 등록 없이 항목과 근거를 저장한다."
+    },
+    {
+      "from": "item_dcd7c4934e33e6ba6170bf7fe0e626504606cb09e8f00c838f5c7e27f97ad530",
+      "to": "item_b6a03c66bd7516da5baa964a509c528d4760db03e9f9e1c87a42954507eae300",
+      "kind": "implements",
+      "state": "confirmed",
+      "condition": "출고 예제에서 동작을 등록하지 않고 조사한 뒤 보고서 두 건을 차례로 반입",
+      "reason": "추출한 항목 사이의 관계를 후보와 확인 상태로 구별해 반입한다."
+    },
+    {
+      "from": "item_5ca280955280f99605479a78c8ac8bb943814281c296a3d69041164563c68a37",
+      "to": "item_b6a03c66bd7516da5baa964a509c528d4760db03e9f9e1c87a42954507eae300",
+      "kind": "implements",
+      "state": "confirmed",
+      "condition": "출고 예제에서 동작을 등록하지 않고 조사한 뒤 보고서 두 건을 차례로 반입",
+      "reason": "결과 ID와 항목 ID로 같은 판본의 원문과 관계를 재조회한다."
+    },
+    {
+      "from": "item_ccea68a5afc8f7f7000593bd868fc6b0f62daca81d381549f646a76b2c07aa96",
+      "to": "item_b6a03c66bd7516da5baa964a509c528d4760db03e9f9e1c87a42954507eae300",
+      "kind": "verifies",
+      "state": "confirmed",
+      "condition": "출고 예제에서 동작을 등록하지 않고 조사한 뒤 보고서 두 건을 차례로 반입",
+      "reason": "규정·시험·코드에서 양쪽으로 조회하고 확정된 거절과 기록 보호 후보를 대조한다."
+    }
+  ],
+  "runs": [
+    {
+      "id": "dc17a03-at04",
+      "itemId": "item_ccea68a5afc8f7f7000593bd868fc6b0f62daca81d381549f646a76b2c07aa96",
+      "commit": "dc17a0388cae5eb3d766233f04df8232983b50aa",
+      "environment": "darwin-arm64 / Node.js v26.15.1",
+      "report": "doc/milestones/evidence/dc17a03-at04.tap",
+      "event": "TAP 1 (3행)",
+      "status": "passed",
+      "condition": "출고 예제에서 동작을 등록하지 않고 조사한 뒤 보고서 두 건을 차례로 반입"
+    }
+  ],
+  "plan": {
+    "scope": {
+      "source": "doc/spec/reconstruction-requirements.md#L16 · 출고 예제 한 건",
+      "complete": true
+    },
+    "obligations": [
+      {
+        "id": "AT-04",
+        "specId": "item_b6a03c66bd7516da5baa964a509c528d4760db03e9f9e1c87a42954507eae300",
+        "method": "test",
+        "source": "doc/spec/reconstruction-requirements.md#L16 · 출고 예제 한 건",
+        "environment": "darwin-arm64 / Node.js v26.15.1",
+        "condition": "출고 예제에서 동작을 등록하지 않고 조사한 뒤 보고서 두 건을 차례로 반입",
+        "procedureIds": [
+          "item_ccea68a5afc8f7f7000593bd868fc6b0f62daca81d381549f646a76b2c07aa96"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "id": "CLI-01",
+        "source": "doc/spec/reconstruction-requirements.md#L16 · 출고 예제 한 건",
+        "obligationIds": [
+          "AT-04"
+        ],
+        "implementationIds": [
+          "item_577acc0c5140611fc1a5bb627465afaa5ed3d02df6bc7027a7006e2d77f5f9d6",
+          "item_dcd7c4934e33e6ba6170bf7fe0e626504606cb09e8f00c838f5c7e27f97ad530",
+          "item_5ca280955280f99605479a78c8ac8bb943814281c296a3d69041164563c68a37"
+        ],
+        "rule": "all"
+      }
+    ],
+    "stages": [
+      {
+        "id": "CLI",
+        "source": "doc/spec/reconstruction-requirements.md#L16 · 출고 예제 한 건",
+        "criterionIds": [
+          "CLI-01"
+        ],
+        "rule": "all"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "shipment",
+        "source": "doc/spec/reconstruction-requirements.md#L16 · 출고 예제 한 건",
+        "title": "출고 예제에서 구현과 검증 범위 재조회",
+        "scope": "included",
+        "stageIds": [
+          "CLI"
+        ],
+        "rule": "all"
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@
 
 [재작성 구현 계획](reconstruction.md) · [출고 사례](../spec/walkthrough.md) · [성능 사례](../spec/performance.md) · [1차 구현 검토](../decisions/17-implementation-review.md)
 
-2026-12-20 · **시험 설계안**. 아래 경로와 인수 시험은 앞으로 구현할 작업이다. 표의 수치는 합격 기준이며, 재작성한 프로그램에서 얻은 결과는 아직 없다.
+2026-12-20 · **시험 정의**. 표의 수치는 합격 기준이다. [실제 수행 범위와 결과](reconstruction-progress.md), [기준 실험](reconstruction-baseline.md), [검토 입력 이전과 복귀](reconstruction-legacy.md)를 별도로 기록했다.
 
 ## 1. 첫 구현 작업
 

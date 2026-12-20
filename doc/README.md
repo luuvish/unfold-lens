@@ -1,6 +1,6 @@
 # Unfold Lens 문서 안내
 
-**분석 개념과 데이터 정의를 바탕으로 [재작성 구현 계획](milestones/reconstruction.md)을 세웠습니다.** 기존 코드에서 무엇을 바꿀지, 각 작업이 끝났을 때 어떤 질문에 답할 수 있어야 하는지 정리했습니다. 새 설계의 구현은 아직 시작하지 않았습니다.
+**[항목 단위 분석과 조회](spec/analysis-cli.md)부터 실행할 수 있습니다.** [구현 및 검증 기록](milestones/reconstruction-progress.md)에서 현재 지원 범위와 남은 일을 확인합니다.
 
 | 순서 | 문서 | 다루는 질문 |
 | --- | --- | --- |
@@ -39,10 +39,13 @@
 | 기능 평가 | [20. 두 프로젝트로 검토한 개발 현황과 검증 커버리지](decisions/20-development-status-review.md) | 실제 기획·코드·검증 자료를 대조하고 1차 구현의 문서 수집과 현황판 조회 결과를 확인합니다. |
 | 구현 계획 | [재작성 구현 계획](milestones/reconstruction.md) | 기존 패키지별 변경 범위와 재사용 후보, RW-01~09의 선행 조건과 산출물을 확인합니다. |
 | 검증 계획 | [인수 시험과 전환 계획](milestones/reconstruction-checks.md) | 첫 구현 작업, 인수 시험 16개의 입력과 기대 결과, 기존 자료 이전과 복귀 조건을 확인합니다. |
+| 요구사항 대응 | [기존 102개 조항과 신규 17개 요구](spec/reconstruction-requirements.md) | 작업과 인수 시험을 원래 조항까지 추적합니다. |
+| 사용 가능 | [분석 CLI와 웹](spec/analysis-cli.md) · [평가 입력 규약](spec/evaluation-input.md) | 저장한 결과를 조회하고 검토와 실측을 반입합니다. |
+| 실행 기록 | [재작성 전 기준](milestones/reconstruction-baseline.md) · [구현과 검증](milestones/reconstruction-progress.md) · [이전과 복귀](milestones/reconstruction-legacy.md) | 같은 사례를 대조하고 기존 자료의 처리 범위를 확인합니다. |
 
 ## 3. 현재 실행 가능한 1차 구현
 
-현재 [코드](../packages/)와 [스킬](../skills/)을 확인할 때는 1차 명세와 실행 기록을 사용합니다. 새 설계의 기능별 완료 여부는 이후 구현과 검증 결과에 따라 기록합니다.
+기존 명령과 저장 형식을 점검할 때는 1차 명세와 실행 기록을 사용합니다. 새 `analysis` 경로는 위의 구현 기록에서 별도로 추적합니다.
 
 - **구조와 기능** — [아키텍처](spec/01-system-architecture.md) · [기능과 CLI](spec/02-features-and-cli.md) · [데이터와 스키마](spec/03-data-and-schema.md)
 - **분석과 출력** — [수집기와 실행 환경](spec/04-collectors-and-runners.md) · [설명과 탐색기](spec/05-explanation-and-explorer.md) · [변경 감지와 안전성](spec/06-incremental-and-safety.md)
