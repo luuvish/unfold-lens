@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 진행 중 |
+| 상태 | 완료 |
 | 선행 마일스톤 | [M1](M1-monorepo-and-core.md) |
 | 대상 패키지 / 자산 | `@unfold-lens/store`, `@unfold-lens/app`, `unfold-lens` (`packages/cli`) |
 | 포함 명세 ID | `UL-ARCH-004`, `UL-ARCH-010`, `UL-ARCH-012`, `UL-ARCH-013`, `UL-ARCH-015`, `UL-FEAT-002`, `UL-FEAT-005`, `UL-FEAT-008`, `UL-FEAT-009`, `UL-FEAT-010`, `UL-CLI-001`, `UL-CLI-002`, `UL-CLI-003`, `UL-CLI-004`, `UL-CLI-005`, `UL-CLI-006`, `UL-CLI-007`, `UL-CLI-008`, `UL-CLI-009`, `UL-DATA-001`, `UL-DATA-003`, `UL-DATA-004`, `UL-DATA-005`, `UL-DATA-010`, `UL-DATA-011`, `UL-DATA-015`, `UL-DATA-017`, `UL-DATA-019`, `UL-SAFE-001`, `UL-SAFE-002`, `UL-SAFE-004`, `UL-ACC-004` |
@@ -20,7 +20,7 @@
   - `integrity.ts`: 대상 저장소 단위 파일 락(`acquireWriteLock`), 사전·사후 `git status --porcelain --ignored` 대조, 예외 목록 신규 생성분만 정리, 예외 밖 변경 시 `IntegrityError`(미복원 중단)
   - `lens-store.ts`: `.unfold-lens/` 초기화(`.gitignore`=`*`, `<플랫폼>` 디렉터리), 불변 `records/<커밋>/<id>.json` 저장·로드(`recordId()` 재검증 실패 시 `CorruptionError`), `reviews/<커밋>/{behaviors,suggested-behaviors,links,searches}.json` 저장·로드, `config/env.json`·`scenarios/<시나리오>/scenario.json`·`ImportManifest` 파서, `readArtifactSlice()` 구간 지연 조회
   - 시크릿 필터: `at.env` 허용 목록 + 민감 키 패턴(`*TOKEN*`, `*SECRET*`, `*PASSWORD*` 등) 강제 차단 및 `export`/리포트용 비밀 패턴 탐지 경고
-- [ ] **`@unfold-lens/app` 및 `packages/cli` 기본 명령 구현**
+- [x] **`@unfold-lens/app` 및 `packages/cli` 기본 명령 구현**
   - 공통 인자 파서(`--target`, `--commit`, `--profile`, `--json`, `--quiet`, `--non-interactive`), `--json` 시 `stdout`(단일 JSON)·`stderr`(로그·경고) 스트림 분리, 6단계 종료 코드 매핑(`0`~`5`)
   - `init`, `doctor`(git·선언 파일·Windows `LongPathsEnabled`·전역 캐시 점검), `export`(커밋별 `ImportManifest` 번들 생성 + 비밀 경고), `annotate`(`behavior`/`link`/`search`/`verdict`, `--upsert`/`--replace`/`--remove`, 멱등 `--from-file`), `review`(기본 `0`, `--strict` 게이트 `4`), `explain --validate` / `--scaffold`
   - 나머지 명령(`collect`, `import`, `diff`, `report`, `serve`)의 CLI 진입 인터페이스 등록(M3~M5에서 오케스트레이터 연결)
@@ -55,3 +55,16 @@
     - `npm run check:deps` → 종료 코드 `0` (`check:deps OK (11 packages, 21 source files verified, 0 cycles).`)
     - `npm test` → 종료 코드 `0` (`tests 42`, `pass 42`, `fail 0`; [tests/store.test.mjs](../../tests/store.test.mjs) 10건 전부 통과)
   - **남은 작업 및 미확인 범위:** `@unfold-lens/app` 및 `unfold-lens`(`packages/cli`) 기본 명령과 종단 간 CLI 흐름(`init → doctor → annotate → review → explain --validate → export`)은 아직 미구현이다. Windows 실제 호스트의 `LongPathsEnabled`·`\\?\` 긴 경로·CRLF 동작과 Linux 호스트 실행은 아직 확인하지 않았다(현재 macOS arm64에서만 실증).
+- **2026-12-20 — `@unfold-lens/app` 및 `unfold-lens` CLI 구현 완료 (M2 완료, `main` 반영)**
+  - **반영 커밋:**
+    - `89d1957e1f8c7a406b50628be1a09a152418e11d` — `feat(cli): @unfold-lens/app 오케스트레이터 및 unfold-lens 11개 CLI 명령 구현`
+    - `3271deaf64752c4a7e1cea06d8226ad958ab30d4` — `fix(app,cli): EnvProfile 전파·다언어 implementationSearches 병합·L1 비정적 어댑터 차단 (#49)`
+  - **구현 요약:**
+    - [packages/app/src/orchestrator.ts](../../packages/app/src/orchestrator.ts), [workflows.ts](../../packages/app/src/workflows.ts), [index.ts](../../packages/app/src/index.ts), [packages/cli/src/parse.ts](../../packages/cli/src/parse.ts), [main.ts](../../packages/cli/src/main.ts), [format.ts](../../packages/cli/src/format.ts), [bin.ts](../../packages/cli/src/bin.ts), [index.ts](../../packages/cli/src/index.ts), [packages/cli/package.json](../../packages/cli/package.json)(`bin`: `./dist/bin.js`), [packages/store/src/lens-store.ts](../../packages/store/src/lens-store.ts)(`readExternalJsonFile`), [packages/explorer/src/report-io.ts](../../packages/explorer/src/report-io.ts)(`writeStaticReport`) 및 테스트 [tests/app.test.mjs](../../tests/app.test.mjs), [tests/cli.test.mjs](../../tests/cli.test.mjs) 작성.
+    - 11개 최상위 CLI 명령(`init`, `doctor`, `collect`, `export`, `import`, `annotate`, `review`, `explain`, `diff`, `report`, `serve`), 공통 옵션과 `--json` `stdout`/`stderr` 분리(`UL-CLI-006`), 6단계 종료 코드(`0`~`5`), 더티 트리 읽기 전용 명령(`UL-CLI-007`), `annotate` `--upsert`/`--replace`/`--remove`/멱등 `--from-file`(`UL-CLI-009`) 구현 완료.
+  - **검증 실행 결과 (`main` 통합 워킹 카피, macOS arm64, Node.js `v26.15.1`, TypeScript `7.1.2`):**
+    - `npm run clean && npm run build` (`tsc -b --clean && tsc -b`) → 종료 코드 `0`
+    - `npm run typecheck` (`tsc -b --force`) → 종료 코드 `0`
+    - `npm run check:deps` → 종료 코드 `0` (`check:deps OK (11 packages, 68 source files verified, 0 cycles).`)
+    - `npm test` → 종료 코드 `0` (`tests 109`, `pass 109`, `fail 0`, 루프백 허용 환경; [tests/app.test.mjs](../../tests/app.test.mjs) 및 실제 `packages/cli/dist/bin.js` 스폰 종단 간 테스트 [tests/cli.test.mjs](../../tests/cli.test.mjs) 포함)
+  - **미확인 범위:** Windows 실제 호스트의 `LongPathsEnabled`·`\\?\` 긴 경로·CRLF 동작과 Linux 호스트 실행은 아직 확인하지 않았다(현재 macOS arm64에서만 실증).

@@ -29,10 +29,10 @@ flowchart LR
 | 마일스톤 | 문서 | 상태 | 선행 | 핵심 패키지 / 자산 |
 | :---: | --- | :---: | :---: | --- |
 | **M1** | [모노레포 전환, 코어 완성 및 플러그인 SDK](M1-monorepo-and-core.md) | 완료 | 없음 | 루트 `npm` workspaces, `@unfold-lens/core`, `@unfold-lens/plugin-sdk` |
-| **M2** | [저장소·무결성 계층과 기본 CLI](M2-store-and-cli.md) | 진행 중 | M1 | `@unfold-lens/store`, `@unfold-lens/app`, `unfold-lens` (CLI) |
-| **M3** | [실행 백엔드, 도구체인, 플러그인 로더와 1차 수집기](M3-runners-toolchains-and-adapters.md) | 미착수 | M2 (+사전 PoC) | `@unfold-lens/toolchains`, `@unfold-lens/runners`, `@unfold-lens/adapters` |
-| **M4** | [설명 생성기, 탐색 HTTP API, 정적 리포트와 스킬](M4-explorer-api-and-skills.md) | 진행 중 | M2 | `@unfold-lens/explainer`, `@unfold-lens/explorer`, `skills/` 4종 |
-| **M5** | [증분 분석, 통합 diff와 자기 적용(Dogfooding)](M5-incremental-diff-and-dogfooding.md) | 미착수 | M3, M4 | `@unfold-lens/incremental`, Unfold Lens 자체 완결성 검토 |
+| **M2** | [저장소·무결성 계층과 기본 CLI](M2-store-and-cli.md) | 완료 | M1 | `@unfold-lens/store`, `@unfold-lens/app`, `unfold-lens` (CLI) |
+| **M3** | [실행 백엔드, 도구체인, 플러그인 로더와 1차 수집기](M3-runners-toolchains-and-adapters.md) | 구현 완료 (PoC-1·크로스 OS CI 대기) | M2 (+사전 PoC) | `@unfold-lens/toolchains`, `@unfold-lens/runners`, `@unfold-lens/adapters` |
+| **M4** | [설명 생성기, 탐색 HTTP API, 정적 리포트와 스킬](M4-explorer-api-and-skills.md) | 완료 | M2 | `@unfold-lens/explainer`, `@unfold-lens/explorer`, `skills/` 4종 |
+| **M5** | [증분 분석, 통합 diff와 자기 적용(Dogfooding)](M5-incremental-diff-and-dogfooding.md) | 구현 완료 (전체 `UL-*` 연결·크로스 OS 대기) | M3, M4 | `@unfold-lens/incremental`, Unfold Lens 자체 완결성 검토 |
 | **M6** | [2차 확장: 원격 실행, A2UI, 추가 언어와 단일 바이너리](M6-stage2-extensions.md) | 미착수 | M5 | `remote`/`vm` Runner, `ViewModel → A2UI`, Node SEA, 6~22순위 언어 |
 
 ## 운영 규칙

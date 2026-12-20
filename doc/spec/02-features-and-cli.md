@@ -6,7 +6,7 @@
 | 식별자 접두사 | `UL-FEAT`, `UL-CLI` |
 | 근거 결정 | [00](../decisions/00-analysis-evidence-and-verification.md), [03](../decisions/03-target-constraints.md), [05](../decisions/05-record-format.md), [06](../decisions/06-behavior-review-core.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [09](../decisions/09-monorepo-and-packaging.md), [10](../decisions/10-cli-and-behavior-identity.md), [15](../decisions/15-pre-implementation-spec-hardening.md) |
 | 해소된 미결 결정 | `OD-02`, `OD-03` → [10-cli-and-behavior-identity.md](../decisions/10-cli-and-behavior-identity.md) |
-| 현재 구현 상태 | 미구현 — CLI(`packages/cli`)와 범용 워크플로(`packages/app`)는 아직 없고, [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs)만 단일 대상 전용 스크립트로 존재한다. |
+| 현재 구현 상태 | 구현됨(macOS arm64 검증) — `@unfold-lens/app`([packages/app/src/](../../packages/app/src/index.ts))과 `unfold-lens` CLI([packages/cli/src/](../../packages/cli/src/index.ts))의 11개 명령 및 6단계 종료 코드가 구현되어 [tests/app.test.mjs](../../tests/app.test.mjs)·[tests/cli.test.mjs](../../tests/cli.test.mjs)에서 종단 간 통과. Linux·Windows CI 실실행은 미확인. |
 
 ## 1. 목적과 대상 사용자
 
@@ -136,6 +136,5 @@ flowchart LR
 
 | ID | 구현 상태 | 현재 코드 및 근거 |
 | --- | --- | --- |
-| `UL-FEAT-002`, `005` | 부분 구현 | 코어 계산 로직만 [src/review-core.ts](../../src/review-core.ts)에 구현됨. CLI·시나리오 비교·역추적 UI는 미구현. |
-| `UL-FEAT-001`, `003`, `004`, `006` ~ `010` | 미구현 | 범용 워크플로(`packages/app`) 및 수집기 미구현. |
-| `UL-CLI-001` ~ `009` | 미구현 | `packages/cli` 미구현. 사전·사후 `git status` 검사 패턴만 [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs#L16-L23)에 단일 대상용으로 시연됨. |
+| `UL-FEAT-001` ~ `010` | 구현됨 | `@unfold-lens/core`([packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)), `@unfold-lens/app`([packages/app/src/workflows.ts](../../packages/app/src/workflows.ts), [orchestrator.ts](../../packages/app/src/orchestrator.ts)), `@unfold-lens/explorer`([packages/explorer/src/](../../packages/explorer/src/index.ts)), `@unfold-lens/incremental`([packages/incremental/src/](../../packages/incremental/src/index.ts)) 구현 및 [tests/app.test.mjs](../../tests/app.test.mjs)·[tests/cli.test.mjs](../../tests/cli.test.mjs) 통과(macOS arm64). `container` 실마운트(L4 컨테이너)와 Linux/Windows 호스트 실행은 미확인. |
+| `UL-CLI-001` ~ `009` | 구현됨 | `unfold-lens` CLI([packages/cli/src/parse.ts](../../packages/cli/src/parse.ts), [main.ts](../../packages/cli/src/main.ts), [format.ts](../../packages/cli/src/format.ts), [bin.ts](../../packages/cli/src/bin.ts))의 11개 최상위 명령, 6단계 종료 코드(`0`~`5`), `--json` `stdout`/`stderr` 분리, 더티 트리 읽기 전용 명령, `annotate` 멱등/`--upsert`/`--replace`/`--remove` 구현 및 [tests/cli.test.mjs](../../tests/cli.test.mjs) 통과(macOS arm64). |

@@ -4,7 +4,7 @@
 | --- | --- |
 | 상태 | 확정된 결정 |
 | 결정일 | 2026-12-20 |
-| 구현 상태 | 없음. 현재 [src/review-core.ts](../../src/review-core.ts)와 [src/record.ts](../../src/record.ts)는 실행을 직접 수행하지 않는 순수 TypeScript 코어이며(`verdict.platform` 미반영), [elk-rs 예제 수집 스크립트](../../examples/elk-rs-layered/collect.mjs)는 macOS/POSIX 로컬 실행 전용이다. |
+| 구현 상태 | 없음. 현재 [packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)와 [packages/core/src/record.ts](../../packages/core/src/record.ts)는 실행을 직접 수행하지 않는 순수 TypeScript 코어이며(`verdict.platform` 미반영), [elk-rs 예제 수집 스크립트](../../examples/elk-rs-layered/collect.mjs)는 macOS/POSIX 로컬 실행 전용이다. |
 
 ## 1. 확정된 전제와 핵심 결정
 
@@ -25,7 +25,7 @@
 
 ## 2. 실행 가능 여부와 분석 수준
 
-Unfold Lens는 수집·실행과 검토 코어([src/review-core.ts](../../src/review-core.ts))를 분리했고, 관찰하지 못한 부분을 미확인(`unknown`, `inferred`, `limits`)으로 남긴다([00 문서](00-analysis-evidence-and-verification.md), [07 문서](07-core-input-output-and-link-rules.md)). 대상 프로그램이 현재 호스트에서 실행 불가능해도 분석은 가능하며, 확보할 수 있는 근거의 종류와 판정 강도를 다음 4단계로 구분한다.
+Unfold Lens는 수집·실행과 검토 코어([packages/core/src/review-core.ts](../../packages/core/src/review-core.ts))를 분리했고, 관찰하지 못한 부분을 미확인(`unknown`, `inferred`, `limits`)으로 남긴다([00 문서](00-analysis-evidence-and-verification.md), [07 문서](07-core-input-output-and-link-rules.md)). 대상 프로그램이 현재 호스트에서 실행 불가능해도 분석은 가능하며, 확보할 수 있는 근거의 종류와 판정 강도를 다음 4단계로 구분한다.
 
 | 수준 | 호스트·대상 OS가 달라도 가능한가? | 얻을 수 있는 근거 | 남기는 한계와 주의점 |
 | --- | --- | --- | --- |
@@ -116,12 +116,12 @@ Unfold Lens 본체(제어·검토·설명)는 6개 호스트 OS/아키텍처에�
    - `verdict` 레코드에 선택 필드 `platform?: string`(예: `"linux-amd64"`, `"darwin-arm64"`)을 둔다([05 문서](05-record-format.md) 반영).
    - Lean 증명처럼 플랫폼과 무관한 판정은 `platform`을 생략할 수 있다.
    - 상세 실행 환경(이미지 digest, 에뮬레이션 여부, 도구 버전 등)은 `verdict`에 중복 적지 않고 `from`이 가리키는 `run` 레코드의 `at.environment`에 둔다.
-   - 코어([src/review-core.ts](../../src/review-core.ts))는 1단계에서 `verdict.platform`을 `verifications`와 `conformance` 출력에 그대로 보존·전달한다. 플랫폼 간 비교 집계(`byPlatform` 등)는 실제 다중 플랫폼 수집 사례를 확보한 뒤 설계한다([07 문서](07-core-input-output-and-link-rules.md) 반영).
+   - 코어([packages/core/src/review-core.ts](../../packages/core/src/review-core.ts))는 1단계에서 `verdict.platform`을 `verifications`와 `conformance` 출력에 그대로 보존·전달한다. 플랫폼 간 비교 집계(`byPlatform` 등)는 실제 다중 플랫폼 수집 사례를 확보한 뒤 설계한다([07 문서](07-core-input-output-and-link-rules.md) 반영).
 3. **환경 변수 기록 제한**: `at.env`에는 호스트 전체 환경 변수를 덤프하지 않고, Unfold Lens가 명시적으로 주입한 변수와 도구 동작에 직접 영향을 주는 허용 목록 변수만 기록한다(민감 정보 유출 방지 및 불필요한 `recordId()` 변동 방지).
 
 ### Unfold Lens 본체의 크로스 플랫폼 결정성 규칙
 
-macOS, Linux, Windows 어디에서 레코드를 만들거나 읽어도 [src/record.ts](../../src/record.ts)의 `recordId()`가 같은 식별자를 내도록 다음 규칙을 따른다.
+macOS, Linux, Windows 어디에서 레코드를 만들거나 읽어도 [packages/core/src/record.ts](../../packages/core/src/record.ts)의 `recordId()`가 같은 식별자를 내도록 다음 규칙을 따른다.
 
 1. **POSIX 경로 정규화**: `code`, `doc`, `observation`, `build`, `run`, `index` 레코드 안의 모든 저장소 상대 경로(`at.path`, `at.file`, `at.directory`)는 Windows에서도 `/` 구분자를 사용한다.
 2. **커밋 원문 기준 줄 번호**: 소스를 읽고 줄 범위를 검사할 때는 작업 트리 파일이 아니라 `git show <커밋>:<경로>`를 기준 삼아 Windows `core.autocrlf` 설정에 따른 개행 차이를 배제한다.
@@ -213,4 +213,4 @@ macOS, Linux, Windows 어디에서 레코드를 만들거나 읽어도 [src/reco
 - `UV_PROJECT_ENVIRONMENT` + `--frozen` + `uv run --with debugpy --with coverage` 조합이 macOS, Linux, Windows에서 대상 저장소에 아무 파일도 남기지 않는지.
 - `mise exec`와 절대 경로 `MISE_DATA_DIR`가 Windows PowerShell·CMD·Node `spawn` 환경에서 대상 디렉터리를 바꾸지 않고 정상 동작하는지.
 - `node_modules`를 컨테이너 내부 격리 마운트에서 설치할 때 호스트와 컨테이너의 OS/arch 차이로 인한 네이티브 애드온(`*.node`) 충돌 처리 방식.
-- [src/record.ts](../../src/record.ts)와 [src/review-core.ts](../../src/review-core.ts)가 Windows Node.js 24+ 환경에서 실제로 테스트를 통과하는지(현재 확인한 실행은 macOS arm64뿐이다).
+- [packages/core/src/record.ts](../../packages/core/src/record.ts)와 [packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)가 Windows Node.js 24+ 환경에서 실제로 테스트를 통과하는지(현재 확인한 실행은 macOS arm64뿐이다).

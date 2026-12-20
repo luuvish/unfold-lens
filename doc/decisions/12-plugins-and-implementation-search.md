@@ -4,7 +4,7 @@
 | --- | --- |
 | 상태 | 확정된 결정 |
 | 결정일 | 2026-12-20 |
-| 구현 상태 | 없음. npm 동적 플러그인 로더, 2차 `remote`/`vm` Runner, 그리고 [src/review-core.ts](../../src/review-core.ts)의 `implementationSearches`·`implementation: "not-found-in-scope"` 계산은 아직 구현하지 않았다. |
+| 구현 상태 | 없음. npm 동적 플러그인 로더, 2차 `remote`/`vm` Runner, 그리고 [packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)의 `implementationSearches`·`implementation: "not-found-in-scope"` 계산은 아직 구현하지 않았다. |
 | 해소한 미결 결정 | `OD-07`, `OD-08` ([명세 총람](../spec/README.md#4-전체-미결-결정-목록-od-)) |
 
 ## 결정

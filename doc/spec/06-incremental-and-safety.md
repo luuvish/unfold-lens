@@ -6,7 +6,7 @@
 | 식별자 접두사 | `UL-INC`, `UL-SAFE`, `UL-ACC` |
 | 근거 결정 | [02](../decisions/02-evidence-source-formats.md), [03](../decisions/03-target-constraints.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [13](../decisions/13-explanation-skills-and-explorer-api.md), [14](../decisions/14-incremental-diff-and-windows-paths.md), [15](../decisions/15-pre-implementation-spec-hardening.md) |
 | 해소된 미결 결정 | `OD-11`, `OD-12` → [14-incremental-diff-and-windows-paths.md](../decisions/14-incremental-diff-and-windows-paths.md) |
-| 현재 구현 상태 | 부분 구현 — 코어 수용 기준 중 판본 1 합성 입력 테스트([tests/review-core.test.mjs](../../tests/review-core.test.mjs), [tests/record.test.mjs](../../tests/record.test.mjs))와 `elk-rs` 재생 테스트([examples/elk-rs-layered/review.test.mjs](../../examples/elk-rs-layered/review.test.mjs))만 구현·통과 상태이며, 증분 변경 감지, `diff`, 시크릿 필터, 크로스 OS CI, 자기 적용 검증은 미구현. |
+| 현재 구현 상태 | 1차 구현 완료(macOS arm64 검증, 크로스 OS CI 대기) — `@unfold-lens/incremental`, `@unfold-lens/store`·`runners` 안전성 계층, `unfold-lens diff`, `/api/v1/diff`, 수용 테스트(`UL-ACC-001`, `004`, `005` 및 `003` 스모크)가 macOS arm64에서 통과. Linux·Windows CI(`UL-ACC-002`)와 `UL-*` 102개 전체 수동 교차 연결 기준 리포트는 미완료. |
 
 ## 1. 목적과 범위
 
@@ -163,6 +163,8 @@ interface PlatformDiffResult {
 
 | ID | 구현 상태 | 현재 코드 및 근거 |
 | --- | --- | --- |
-| `UL-ACC-001` | 부분 구현 | 판본 1 항목이 [tests/review-core.test.mjs](../../tests/review-core.test.mjs)와 [examples/elk-rs-layered/review.test.mjs](../../examples/elk-rs-layered/review.test.mjs)에서 통과(10/10). 판본 2~3의 `implementationSearches`, `verdict.platform`, `conformanceConflicts`는 미구현. |
-| `UL-INC-001` ~ `005` | 미구현 | `@unfold-lens/incremental`과 `diff` 명령은 아직 없다. |
-| `UL-SAFE-001` ~ `005`, `UL-ACC-002` ~ `005` | 미구현 | 전후 `git status` 검사 시연만 [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs)에 존재하며, 범용 안전성·시크릿·크로스 OS CI·자기 적용 테스트는 구현 전이다. |
+| `UL-INC-001` ~ `005` | 구현됨 | `@unfold-lens/incremental`([packages/incremental/src/staleness.ts](../../packages/incremental/src/staleness.ts), [diff.ts](../../packages/incremental/src/diff.ts)), `unfold-lens diff`, `/api/v1/diff` 구현 및 [tests/incremental.test.mjs](../../tests/incremental.test.mjs)·[tests/cli.test.mjs](../../tests/cli.test.mjs) 통과(미변경 승계 후보·실행 판정 비승계 안전선·기준 커밋 불변성 검증). |
+| `UL-SAFE-001` ~ `005` | 구현됨 | `@unfold-lens/store`([integrity.ts](../../packages/store/src/integrity.ts), [secrets.ts](../../packages/store/src/secrets.ts), [paths.ts](../../packages/store/src/paths.ts)), `@unfold-lens/runners`([lifecycle.ts](../../packages/runners/src/lifecycle.ts), [plugins.ts](../../packages/runners/src/plugins.ts)), `@unfold-lens/toolchains`([mise.ts](../../packages/toolchains/src/mise.ts)) 구현 및 회귀 테스트 통과(Windows 실제 호스트 `LongPathsEnabled`·`\\?\`는 미확인). |
+| `UL-ACC-001`, `004`, `005` | 구현됨 | 판본 3 코어 규칙·무결성/시크릿/플러그인 차단·설명 검증/`serve`/`report` 수용 테스트가 macOS arm64에서 109/109 통과([tests/](../../tests/), [examples/elk-rs-layered/review.test.mjs](../../examples/elk-rs-layered/review.test.mjs)). |
+| `UL-ACC-002` | 부분 구현 | macOS arm64에서 `npm run build`·`typecheck`·`check:deps`·`npm test` 109/109 통과. Linux·Windows `amd64`/`arm64` CI 매트릭스 바이트 일치 실증은 미실행. |
+| `UL-ACC-003` | 부분 구현 | 자체 저장소 클론에서 `runDogfoodCheck`([tests/app.test.mjs](../../tests/app.test.mjs)) 및 실 CLI 스모크(`init → doctor → collect L1 → review → report html/md`, 레코드 220건·후보 114건·대상 무오염) 통과. `UL-*` 102개 전체의 수동 `annotate`·`explain --validate` 완전 연결 리포트는 후속 작업으로 남음. |

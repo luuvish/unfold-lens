@@ -6,7 +6,7 @@
 | 식별자 접두사 | `UL-RUN`, `UL-TOOL`, `UL-COL` |
 | 근거 결정 | [02](../decisions/02-evidence-source-formats.md), [03](../decisions/03-target-constraints.md), [04](../decisions/04-execution-trace-tools.md), [08](../decisions/08-execution-environments-and-runners.md), [09](../decisions/09-monorepo-and-packaging.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [15](../decisions/15-pre-implementation-spec-hardening.md) |
 | 해소된 미결 결정 | `OD-07`, `OD-08` → [12-plugins-and-implementation-search.md](../decisions/12-plugins-and-implementation-search.md) |
-| 현재 구현 상태 | 미구현 — `@unfold-lens/runners`, `@unfold-lens/toolchains`, `@unfold-lens/adapters`는 아직 없다. [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs)만 Rust 대상 1건의 로컬 빌드·실행·레코드 생성을 시연한다. |
+| 현재 구현 상태 | 1차 구현 완료(macOS arm64 검증, PoC-1·크로스 OS CI 대기) — `@unfold-lens/runners`, `@unfold-lens/toolchains`, `@unfold-lens/adapters` 1차 범위가 구현되어 [tests/runners.test.mjs](../../tests/runners.test.mjs)·[tests/toolchains.test.mjs](../../tests/toolchains.test.mjs)·[tests/adapters.test.mjs](../../tests/adapters.test.mjs) 통과. 단, 컨테이너 실마운트(PoC-1)·온라인 PyPI `debugpy`/`coverage`·`elk-rs` 실빌드 재현·Linux/Windows CI와 2차 `remote`/`vm` Runner(`UL-RUN-004`, 스텁만 존재)는 미실증·미구현. |
 
 ## 1. 목적과 범위
 
@@ -160,6 +160,7 @@
 
 | ID | 구현 상태 | 현재 코드 및 근거 |
 | --- | --- | --- |
-| `UL-RUN-001` ~ `007` | 미구현 | `@unfold-lens/runners` 미구현. `local` 실행 + 전후 `git status` 검사 개념만 [examples/elk-rs-layered/collect.mjs](../../examples/elk-rs-layered/collect.mjs)에 Rust 단일 대상용으로 시연됨. |
-| `UL-TOOL-001` ~ `005` | 미구현 | `@unfold-lens/toolchains` 미구현. Cargo `CARGO_TARGET_DIR` + `--locked` 격리만 macOS arm64의 `elk-rs` 예제에서 실행 확인([03 문서](../decisions/03-target-constraints.md)). |
-| `UL-COL-001` ~ `007` | 미구현 | `@unfold-lens/adapters`, npm 동적 플러그인 로더, `implementationSearches` 수집기 모두 구현 전이다. |
+| `UL-RUN-001` ~ `003`, `005` ~ `007` | 구현됨 | [packages/runners/src/](../../packages/runners/src/index.ts)(`lifecycle.ts`, `local.ts`, `import.ts`, `container.ts`, `channel.ts`, `plugins.ts`, `process-utils.ts`) 구현 및 [tests/runners.test.mjs](../../tests/runners.test.mjs) 통과(macOS arm64; 실제 Docker/Podman 데몬 `:ro`+`:rw` 마운트 PoC-1은 샌드박스 소켓 차단으로 미실증). |
+| `UL-RUN-004` | 미구현 | [packages/runners/src/remote.ts](../../packages/runners/src/remote.ts)에 2차(M6) 예정 미가용 스텁(`ToolUnavailableError`)만 존재한다. |
+| `UL-TOOL-001` ~ `005` | 구현됨 | [packages/toolchains/src/](../../packages/toolchains/src/index.ts)(`detector.ts`, `provider.ts`, `ambient.ts`, `uv.ts`, `mise.ts`, `tool-cache.ts`) 구현 및 [tests/toolchains.test.mjs](../../tests/toolchains.test.mjs) 통과(macOS arm64에서 실제 `uv`·`mise exec` 격리 및 보안 차단 실증; 온라인 PyPI `debugpy`/`coverage`와 Linux/Windows 호스트는 미확인). |
+| `UL-COL-001` ~ `007` | 구현됨 | [packages/adapters/src/](../../packages/adapters/src/index.ts)(7종 포맷 파서, 정적·동적 4단계 대체, `ImplementationSearchTracker`, 1차 5개 언어 어댑터) 및 [packages/runners/src/plugins.ts](../../packages/runners/src/plugins.ts)(npm 동적 `import()` 로더) 구현, [tests/adapters.test.mjs](../../tests/adapters.test.mjs)·[tests/runners.test.mjs](../../tests/runners.test.mjs) 통과(`elk-rs` 실저장소 대상 `unfold-lens collect` 재현은 미실행). |

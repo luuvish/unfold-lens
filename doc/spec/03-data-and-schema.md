@@ -6,7 +6,7 @@
 | 식별자 접두사 | `UL-DATA` |
 | 근거 결정 | [01](../decisions/01-rea-result-format.md), [03](../decisions/03-target-constraints.md), [05](../decisions/05-record-format.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [15](../decisions/15-pre-implementation-spec-hardening.md) |
 | 해소된 미결 결정 | `OD-04`, `OD-05`, `OD-06` → [11-schemas-and-review-storage.md](../decisions/11-schemas-and-review-storage.md); `OD-08`(`implementationSearches`) → [12-plugins-and-implementation-search.md](../decisions/12-plugins-and-implementation-search.md) |
-| 현재 구현 상태 | 부분 구현 — `recordId()`([src/record.ts](../../src/record.ts))와 `reviewBehaviors()`([src/review-core.ts](../../src/review-core.ts)) 구현됨(`verdict.platform`, `implementationSearches`, `at.environment`, `Behavior.origin`, `schemaVersion` 검증, `.unfold-lens/reviews/` 로더, POSIX 경로 검증기, 설명 검증기, `env.json`/`scenario.json` 파서는 미구현). |
+| 현재 구현 상태 | 구현됨(macOS arm64 검증) — `@unfold-lens/core`([packages/core/src/](../../packages/core/src/index.ts))와 `@unfold-lens/store`([packages/store/src/](../../packages/store/src/index.ts))에 8종 레코드, `recordId()` 검증, 검토 규칙 판본 3(`implementationSearches`·`verdict.platform`·`conformanceConflicts`), `explain-check`, `.unfold-lens/` 배치·바이너리 안전 조회·`ImportManifest`가 모두 구현되어 테스트 통과. Linux·Windows 실호스트 검증은 미확인. |
 
 ## 1. 목적과 공통 직렬화 규약
 
@@ -16,7 +16,7 @@
 
 1. **정규 JSON 및 `recordId()`**:
    - `id` 필드를 제외한 모든 필드를 대상으로, 객체 키를 코드 유닛 오름차순(`left < right ? -1 : 1`)으로 정렬하고 `undefined` 속성은 제거하며, 공백 없이 직렬화한다(배열 원소 순서는 유지).
-   - 그 UTF-8 바이트열의 SHA-256 16진수 소문자 64자 앞에 `ev_`를 붙여 식별자로 쓴다(`ev_<64-hex>`, [src/record.ts](../../src/record.ts)).
+   - 그 UTF-8 바이트열의 SHA-256 16진수 소문자 64자 앞에 `ev_`를 붙여 식별자로 쓴다(`ev_<64-hex>`, [packages/core/src/record.ts](../../packages/core/src/record.ts)).
    - JSON 숫자에는 `NaN`, `Infinity`를 허용하지 않는다.
 2. **스키마 버전(`schemaVersion`)**:
    - 비-레코드 영구 파일(`reviews/`, `explanations/`, `config/env.json`, `scenarios/<시나리오>/scenario.json`, `import` manifest)에는 최상위 `schemaVersion` 필드를 필수로 둔다(`"unfold-lens/<파일종류>/1"`).
@@ -342,7 +342,7 @@ interface ImportManifest {
 | ID | 판본 | 수준 | 상태 | 요구사항 | 근거 |
 | --- | --- | --- | --- | --- | --- |
 | `UL-DATA-001` | 1 | `MUST` | 확정 | 모든 분석 데이터는 대상 루트의 `.unfold-lens/` 아래에 두고 `.unfold-lens/.gitignore`에 `*`를 기록하며, `env/`·`index/`·`build/`에 `<플랫폼>`(`<os>-<arch>` 또는 `any`) 계층을 두어야 한다. | [03 문서](../decisions/03-target-constraints.md), [08 문서](../decisions/08-execution-environments-and-runners.md) |
-| `UL-DATA-002` | 1 | `MUST` | 확정 | 레코드는 소스와 산출물의 내용을 복사하지 않는 불변 주소여야 하며, 식별자 `id`는 `id`를 제외한 필드의 키 정렬·무공백 정규 JSON에 대한 SHA-256(`ev_<64-hex>`)이어야 한다. | [05 문서](../decisions/05-record-format.md), [src/record.ts](../../src/record.ts) |
+| `UL-DATA-002` | 1 | `MUST` | 확정 | 레코드는 소스와 산출물의 내용을 복사하지 않는 불변 주소여야 하며, 식별자 `id`는 `id`를 제외한 필드의 키 정렬·무공백 정규 JSON에 대한 SHA-256(`ev_<64-hex>`)이어야 한다. | [05 문서](../decisions/05-record-format.md), [packages/core/src/record.ts](../../packages/core/src/record.ts) |
 | `UL-DATA-003` | 1 | `MUST` | 확정 | 레코드 내 모든 저장소 상대 경로(`at.path`, `at.file`, `at.directory`)는 OS와 무관하게 POSIX(`/`) 구분자로 정규화하고 `..` 탈출을 금지하며, 저장소 파일 줄 번호 검증은 `git show <commit>:<path>` 원문을 사용해야 한다. | [05 문서](../decisions/05-record-format.md), [08 문서](../decisions/08-execution-environments-and-runners.md) |
 | `UL-DATA-004` | 1 | `MUST` | 확정 | 산출 레코드(`index`, `build`, `run`)는 `at.environment`에 실제 실행 환경 메타데이터를 기록해야 하며, `at.env`에는 주입·허용 목록 환경 변수만 기록해 민감 정보 유출을 막아야 한다. | [05 문서](../decisions/05-record-format.md), [08 문서](../decisions/08-execution-environments-and-runners.md) |
 | `UL-DATA-005` | 1 | `MUST` | 확정 | 근거 레코드(`code`, `doc`, `observation`, `proof`)는 원본 위치와 관측 한계(`limits`)를 보존하고, 도구 산출물에서 도출된 경우 `from`으로 산출 레코드를 가리켜야 한다. | [05 문서](../decisions/05-record-format.md) |
@@ -365,7 +365,5 @@ interface ImportManifest {
 
 | ID | 구현 상태 | 현재 코드 및 근거 |
 | --- | --- | --- |
-| `UL-DATA-002` | 구현됨 | [src/record.ts](../../src/record.ts)의 `recordId()` 구현 및 [tests/record.test.mjs](../../tests/record.test.mjs) 통과. |
-| `UL-DATA-007` | 부분 구현 | [src/review-core.ts](../../src/review-core.ts)에 판본 1 규칙(`specificationSearches` 등)이 구현·통과됐으나, 판본 2~3의 `implementationSearches`와 `conformanceConflicts`는 미구현. |
-| `UL-DATA-006`, `008`, `013` | 부분 구현 | [src/review-core.ts](../../src/review-core.ts)에 기본 `Verification`·`Behavior`·`Conformance`가 구현돼 있으나 `verdict.platform`, `Conformance.platform`, `Behavior.condition`/`origin`, 슬러그 검증은 미구현. |
-| `UL-DATA-001`, `003` ~ `005`, `009` ~ `012`, `014` ~ `019` | 미구현 | `@unfold-lens/store` 배치·POSIX 정규화·레코드 무결성 로더·바이너리 안전 조회, `reviews/` 저장기, `ImportManifest`, 설명 검증기, `env.json`/`scenario.json` 파서, `implementationSearches` 계산은 미구현. |
+| `UL-DATA-002`, `006` ~ `009`, `012` ~ `014`, `016`, `018` | 구현됨 | [packages/core/src/record.ts](../../packages/core/src/record.ts), [review-core.ts](../../packages/core/src/review-core.ts), [explain-check.ts](../../packages/core/src/explain-check.ts), [schema.ts](../../packages/core/src/schema.ts) 구현 및 [tests/record.test.mjs](../../tests/record.test.mjs)·[tests/review-core.test.mjs](../../tests/review-core.test.mjs)·[tests/explain-check.test.mjs](../../tests/explain-check.test.mjs)·[tests/schema.test.mjs](../../tests/schema.test.mjs) 통과. |
+| `UL-DATA-001`, `003` ~ `005`, `010`, `011`, `015`, `017`, `019` | 구현됨 | [packages/store/src/paths.ts](../../packages/store/src/paths.ts), [git.ts](../../packages/store/src/git.ts), [secrets.ts](../../packages/store/src/secrets.ts), [lens-store.ts](../../packages/store/src/lens-store.ts) 구현 및 [tests/store.test.mjs](../../tests/store.test.mjs) 통과(macOS arm64; Windows 실제 호스트의 `\\?\`·CRLF 동작은 미확인). |

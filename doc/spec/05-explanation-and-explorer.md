@@ -6,7 +6,7 @@
 | 식별자 접두사 | `UL-EXP`, `UL-UI` |
 | 근거 결정 | [00](../decisions/00-analysis-evidence-and-verification.md), [05](../decisions/05-record-format.md), [06](../decisions/06-behavior-review-core.md), [07](../decisions/07-core-input-output-and-link-rules.md), [09](../decisions/09-monorepo-and-packaging.md), [10](../decisions/10-cli-and-behavior-identity.md), [11](../decisions/11-schemas-and-review-storage.md), [12](../decisions/12-plugins-and-implementation-search.md), [13](../decisions/13-explanation-skills-and-explorer-api.md), [15](../decisions/15-pre-implementation-spec-hardening.md), [01 원문](../origins/01-project-motivation.md), [02 원문](../origins/02-prior-art-review.md) |
 | 해소된 미결 결정 | `OD-09`, `OD-10` → [13-explanation-skills-and-explorer-api.md](../decisions/13-explanation-skills-and-explorer-api.md) |
-| 현재 구현 상태 | 미구현 — `skills/` 디렉터리는 `.gitkeep`만 존재하고, `@unfold-lens/explainer`와 `@unfold-lens/explorer`는 아직 없다. |
+| 현재 구현 상태 | 1차 구현 완료(macOS arm64 검증) — `skills/` 에이전트 스킬 4종, `@unfold-lens/explainer`([packages/explainer/src/](../../packages/explainer/src/index.ts)), `@unfold-lens/explorer`([packages/explorer/src/](../../packages/explorer/src/index.ts)) 및 CLI(`explain`, `report`, `serve`)가 구현되어 [tests/explainer.test.mjs](../../tests/explainer.test.mjs)·[tests/explorer.test.mjs](../../tests/explorer.test.mjs)·[tests/cli.test.mjs](../../tests/cli.test.mjs) 통과. 2차 선택 어댑터(A2UI, `UL-UI-005`, M6)는 미구현. |
 
 ## 1. 목적과 범위
 
@@ -165,5 +165,6 @@ flowchart LR
 
 | ID | 구현 상태 | 현재 코드 및 근거 |
 | --- | --- | --- |
-| `UL-EXP-001` ~ `007` | 미구현 | `skills/`는 `.gitkeep`만 존재하고 `@unfold-lens/explainer`와 설명 검증기는 아직 없다. |
-| `UL-UI-001` ~ `007` | 미구현 | `@unfold-lens/explorer`, `ViewModel` 빌더, 정적 리포터, `/api/v1` 로컬 HTTP API 서버 모두 구현 전이다. |
+| `UL-EXP-001` ~ `007` | 구현됨 | `skills/` 4종([unfold-lens](../../skills/unfold-lens/SKILL.md), [review](../../skills/unfold-lens-review/SKILL.md), [explain](../../skills/unfold-lens-explain/SKILL.md), [compare](../../skills/unfold-lens-compare/SKILL.md)) 및 `@unfold-lens/explainer`([packages/explainer/src/scaffold.ts](../../packages/explainer/src/scaffold.ts), [validator.ts](../../packages/explainer/src/validator.ts)) 구현, [tests/explainer.test.mjs](../../tests/explainer.test.mjs)·[tests/cli.test.mjs](../../tests/cli.test.mjs) 통과. |
+| `UL-UI-001` ~ `004`, `006`, `007` | 구현됨 | `@unfold-lens/explorer`([packages/explorer/src/view-model.ts](../../packages/explorer/src/view-model.ts), [report-html.ts](../../packages/explorer/src/report-html.ts), [report-md.ts](../../packages/explorer/src/report-md.ts), [report-io.ts](../../packages/explorer/src/report-io.ts), [server.ts](../../packages/explorer/src/server.ts)) 구현 및 [tests/explorer.test.mjs](../../tests/explorer.test.mjs)·[tests/cli.test.mjs](../../tests/cli.test.mjs)(`127.0.0.1` GET 전용 `/api/v1` 실서버 포함) 통과(macOS arm64). |
+| `UL-UI-005` | 부분 구현 | 1차 프레임워크 비의존 정적 리포트(HTML/Markdown)와 읽기 전용 HTTP JSON API(`/api/v1`) 구현·검증 완료. 2차 A2UI 선택 어댑터(M6)는 미구현. |

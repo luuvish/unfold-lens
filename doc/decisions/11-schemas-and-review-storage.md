@@ -4,14 +4,14 @@
 | --- | --- |
 | 상태 | 확정된 결정 |
 | 결정일 | 2026-12-20 |
-| 구현 상태 | 없음. 현재 [src/record.ts](../../src/record.ts)와 [src/review-core.ts](../../src/review-core.ts)에는 `recordId()`와 초기 `reviewBehaviors()`만 구현돼 있으며, `schemaVersion` 검증, `.unfold-lens/reviews/` 로더, `env.json`/`scenario.json` 파서, `basis: 'verdict'` 및 비교표·흐름도 검증기는 아직 구현하지 않았다. |
+| 구현 상태 | 없음. 현재 [packages/core/src/record.ts](../../packages/core/src/record.ts)와 [packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)에는 `recordId()`와 초기 `reviewBehaviors()`만 구현돼 있으며, `schemaVersion` 검증, `.unfold-lens/reviews/` 로더, `env.json`/`scenario.json` 파서, `basis: 'verdict'` 및 비교표·흐름도 검증기는 아직 구현하지 않았다. |
 | 해소한 미결 결정 | `OD-04`, `OD-05`, `OD-06` ([명세 총람](../spec/README.md#4-전체-미결-결정-목록-od-)) |
 
 ## 결정
 
 1. **비-레코드 영구 파일에 `schemaVersion`을 필수화하고, v1 레코드는 `schemaVersion` 생략을 허용한다(`OD-04a`).**
    - `reviews/`, `explanations/`, `config/env.json`, `scenarios/<시나리오>/scenario.json`, `import` manifest에는 최상위 `schemaVersion` 문자열을 필수로 둔다(예: `"unfold-lens/behaviors/1"`, `"unfold-lens/explanation/1"`, `"unfold-lens/env-config/1"`, `"unfold-lens/scenario/1"`, `"unfold-lens/import-manifest/1"`).
-   - 개별 불변 레코드(`records/<커밋>/<id>.json`)는 `schemaVersion`이 생략되면 `v1`으로 해석한다. 기존 [src/record.ts](../../src/record.ts)·[tests/record.test.mjs](../../tests/record.test.mjs)·[elk-rs 예제](../../examples/elk-rs-layered/review-input.json)의 레코드 해시와 호환을 유지하면서, 필요 시 `v2`부터 명시적 버전을 붙인다.
+   - 개별 불변 레코드(`records/<커밋>/<id>.json`)는 `schemaVersion`이 생략되면 `v1`으로 해석한다. 기존 [packages/core/src/record.ts](../../packages/core/src/record.ts)·[tests/record.test.mjs](../../tests/record.test.mjs)·[elk-rs 예제](../../examples/elk-rs-layered/review-input.json)의 레코드 해시와 호환을 유지하면서, 필요 시 `v2`부터 명시적 버전을 붙인다.
 2. **검토 입력(`behaviors`, `links`, `specificationSearches`)은 `.unfold-lens/reviews/<커밋>/` 아래 역할별 파일로 분리 저장한다(`OD-04b`).**
    - 파일 구성: `behaviors.json`, `suggested-behaviors.json`, `links.json`, `searches.json`.
    - 불변 원본 레코드(`records/<커밋>/`)와 `annotate`로 누적·편집하는 검토 입력(`reviews/<커밋>/`)의 수명을 명확히 분리하고, 하위 명령별 원자적 갱신과 깔끔한 diff를 확보한다.

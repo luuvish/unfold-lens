@@ -6,7 +6,7 @@
 | 식별자 접두사 | `UL-ARCH` |
 | 근거 결정 | [00](../decisions/00-analysis-evidence-and-verification.md), [01](../decisions/01-rea-result-format.md), [02](../decisions/02-evidence-source-formats.md), [03](../decisions/03-target-constraints.md), [05](../decisions/05-record-format.md), [06](../decisions/06-behavior-review-core.md), [07](../decisions/07-core-input-output-and-link-rules.md), [08](../decisions/08-execution-environments-and-runners.md), [09](../decisions/09-monorepo-and-packaging.md), [15](../decisions/15-pre-implementation-spec-hardening.md) |
 | 해소된 미결 결정 | `OD-01` → [09-monorepo-and-packaging.md](../decisions/09-monorepo-and-packaging.md) |
-| 현재 구현 상태 | 부분 구현 — `Core`의 초기 버전만 루트 [src/record.ts](../../src/record.ts)와 [src/review-core.ts](../../src/review-core.ts)에 구현됨. 멀티 패키지 모노레포 전환(`packages/`)과 나머지 계층은 미구현. |
+| 현재 구현 상태 | 1차 구현 완료(macOS arm64 검증) — 11개 패키지 `npm` workspaces 모노레포(`packages/*`)와 `tsc -b` 빌드·`check:deps` 행렬 검사·전체 테스트 109건이 macOS arm64에서 통과. Linux·Windows CI 검증과 2차 확장(`UL-ARCH-008` Node SEA, `remote`/`vm` Runner, A2UI)은 미구현·미확인. |
 
 ## 1. 목적과 아키텍처 원칙
 
@@ -299,6 +299,7 @@ macOS, Linux, Windows의 `amd64`·`arm64` 6개 호스트에서 동일한 동작�
 
 | ID | 구현 상태 | 현재 코드 및 근거 |
 | --- | --- | --- |
-| `UL-ARCH-001` | 부분 구현 | TypeScript 7 + Node 24+ `erasableSyntaxOnly` 설정([package.json](../../package.json), [tsconfig.json](../../tsconfig.json)). macOS arm64에서만 실행 확인, Linux·Windows 미확인. |
-| `UL-ARCH-002` | 부분 구현 | [src/record.ts](../../src/record.ts)(`recordId`)와 [src/review-core.ts](../../src/review-core.ts)(`reviewBehaviors`) 구현·테스트 통과([tests/review-core.test.mjs](../../tests/review-core.test.mjs)). `explain-check`, `verdict.platform`은 미구현. |
-| `UL-ARCH-003` ~ `UL-ARCH-016` | 미구현 | `packages/*` 모노레포 전환, `tsc -b` 빌드 구성, `package-lock.json` 생성, `plugin-sdk`·`store`·`toolchains`·`runners`·`adapters`·`explainer`·`incremental`·`app`·`explorer`·`cli` 패키지는 아직 구현하지 않았다. |
+| `UL-ARCH-001` | 부분 구현 | TypeScript 7.1.2 + Node 24+ `erasableSyntaxOnly` + `npm` workspaces([package.json](../../package.json), [tsconfig.base.json](../../tsconfig.base.json), [tsconfig.json](../../tsconfig.json))가 macOS arm64(`v26.15.1`)에서 빌드·테스트 통과. Linux·Windows 호스트 및 Node 24 LTS 실실행은 미확인. |
+| `UL-ARCH-002` | 구현됨 | [packages/core/src/](../../packages/core/src/index.ts)(`record.ts`, `review-core.ts`, `explain-check.ts`, `schema.ts`, `errors.ts`) 구현 및 [tests/record.test.mjs](../../tests/record.test.mjs)·[tests/review-core.test.mjs](../../tests/review-core.test.mjs)·[tests/explain-check.test.mjs](../../tests/explain-check.test.mjs)·[tests/schema.test.mjs](../../tests/schema.test.mjs)·[tests/errors.test.mjs](../../tests/errors.test.mjs) 통과. |
+| `UL-ARCH-003` ~ `007`, `009` ~ `016` | 구현됨 | 11개 패키지(`plugin-sdk`, `store`, `toolchains`, `runners`, `adapters`, `explainer`, `incremental`, `app`, `explorer`, `cli`)와 정적 의존성 행렬 검사([scripts/check-deps.mjs](../../scripts/check-deps.mjs), 11개 패키지·68개 소스 파일·0순환) 구현·단위/통합 테스트 통과(macOS arm64; `container` 실마운트 PoC-1·Linux/Windows CI는 미확인). |
+| `UL-ARCH-008` | 부분 구현 | 1차 배포 형태(`npm` workspaces + `tsc -b` `dist/` ESM exports + `package-lock.json` + `unfold-lens` `bin`) 구현·검증 완료. 2차 단일 실행 바이너리(Node SEA, M6)는 미구현. |

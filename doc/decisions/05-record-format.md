@@ -4,7 +4,7 @@
 | --- | --- |
 | 상태 | 확정된 결정. 사용자의 위임으로 정했다. |
 | 결정일 | 2026-12-20 |
-| 구현 상태 | 식별자 계산은 [src/record.ts](../../src/record.ts)에 있다. [elk-rs 예제](../../examples/elk-rs-layered/README.md)의 수집 스크립트가 이 형식으로 `build`, `run`, `code`, `doc`, `observation` 레코드와 검증 판정을 만든다. `index`, `proof` 레코드, 설명 파일, 그리고 [08 문서](08-execution-environments-and-runners.md)에서 추가한 `at.environment`·`verdict.platform`·POSIX 경로 정규화 처리는 아직 구현하지 않았다. |
+| 구현 상태 | 식별자 계산은 [packages/core/src/record.ts](../../packages/core/src/record.ts)에 있다. [elk-rs 예제](../../examples/elk-rs-layered/README.md)의 수집 스크립트가 이 형식으로 `build`, `run`, `code`, `doc`, `observation` 레코드와 검증 판정을 만든다. `index`, `proof` 레코드, 설명 파일, 그리고 [08 문서](08-execution-environments-and-runners.md)에서 추가한 `at.environment`·`verdict.platform`·POSIX 경로 정규화 처리는 아직 구현하지 않았다. |
 
 ## 결정
 

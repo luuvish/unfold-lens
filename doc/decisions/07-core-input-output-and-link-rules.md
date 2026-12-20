@@ -51,7 +51,7 @@
 
 ## 구현 상태
 
-[src/review-core.ts](../../src/review-core.ts)의 `reviewBehaviors`가 위 규칙을 계산한다. 필드명은 이 구현의 것이고 저장 형식으로 확정한 것은 아니다.
+[packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)의 `reviewBehaviors`가 위 규칙을 계산한다. 필드명은 이 구현의 것이고 저장 형식으로 확정한 것은 아니다.
 
 | 계산할 검토 결과 | 코어의 출력 |
 | --- | --- |
@@ -62,8 +62,8 @@
 | 테스트 통과, 명세 부합 미확인 | `verifications`에 판정이 있고 `conformance`가 비어 있다. |
 | 명세 부합 또는 불일치 | `conformance[].outcome`이 `"pass"`, `"fail"`. 조건은 `conformance[].condition`에 있다. |
 
-- 구현 연결에는 첫 구현 당시 탐색 범위 입력이 없어 범위 내 미발견을 내지 않고 `"unknown"`으로 두었다. 이후 [12 문서](12-plugins-and-implementation-search.md)에서 `implementationSearches`와 `implementation: "not-found-in-scope"` 도입을 확정했으나, 아직 [src/review-core.ts](../../src/review-core.ts)에는 구현하지 않았다(별도 구현 작업).
+- 구현 연결에는 첫 구현 당시 탐색 범위 입력이 없어 범위 내 미발견을 내지 않고 `"unknown"`으로 두었다. 이후 [12 문서](12-plugins-and-implementation-search.md)에서 `implementationSearches`와 `implementation: "not-found-in-scope"` 도입을 확정했으나, 아직 [packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)에는 구현하지 않았다(별도 구현 작업).
 - 증명은 `proofs`로 따로 나온다. 증명에서 명세 부합을 바로 계산하지는 않는다.
-- [08 문서](08-execution-environments-and-runners.md)에서 확정한 `verdict.platform`과 `Conformance.platform` 보존·전달은 아직 [src/review-core.ts](../../src/review-core.ts)에 구현하지 않았다(별도 구현 작업).
+- [08 문서](08-execution-environments-and-runners.md)에서 확정한 `verdict.platform`과 `Conformance.platform` 보존·전달은 아직 [packages/core/src/review-core.ts](../../packages/core/src/review-core.ts)에 구현하지 않았다(별도 구현 작업).
 - 규칙마다 [tests/review-core.test.mjs](../../tests/review-core.test.mjs)에 지어낸 입력의 테스트가 있다.
 - 실제 대상에서는 [elk-rs 예제](../../examples/elk-rs-layered/README.md)에서 명세 연결됨, 연결 미확인, 범위 내 미발견, 명세 부합, 구현 연결 미확인이 나왔다. 명세 미확인, 검증 미실행, 실행 여부 미확인, 명세 불일치, 증명은 실제 대상에서 나온 적이 없다. 이 항목들은 이 예제에서 다룰 영역이 아니다.

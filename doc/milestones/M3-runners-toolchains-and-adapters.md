@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 미착수 |
+| 상태 | 구현 완료 (PoC-1·크로스 OS CI 대기) |
 | 선행 마일스톤 | [M2](M2-store-and-cli.md) + 아래 사전 PoC 게이트 통과 |
 | 대상 패키지 / 자산 | `@unfold-lens/toolchains`, `@unfold-lens/runners`, `@unfold-lens/adapters`, `unfold-lens collect` / `import` |
 | 포함 명세 ID | `UL-ARCH-003`, `UL-ARCH-005`, `UL-ARCH-011`, `UL-FEAT-001`, `UL-FEAT-006`, `UL-RUN-001`, `UL-RUN-002`, `UL-RUN-003`, `UL-RUN-005`, `UL-RUN-006`, `UL-RUN-007`, `UL-TOOL-001`, `UL-TOOL-002`, `UL-TOOL-003`, `UL-TOOL-004`, `UL-TOOL-005`, `UL-COL-001`, `UL-COL-002`, `UL-COL-003`, `UL-COL-004`, `UL-COL-005`, `UL-COL-006`, `UL-COL-007`, `UL-SAFE-003`, `UL-SAFE-005`, `UL-ACC-002`, `UL-ACC-004` |
@@ -22,19 +22,19 @@
 
 ## 작업 분해
 
-- [ ] **`@unfold-lens/toolchains` 구현**
+- [x] **`@unfold-lens/toolchains` 구현**
   - 4단계 대상 환경 해결기(`env.json` → 선언적 격리 → 프로젝트 버전 선언 자동 감지 → `ambient`)
   - 1차 프로바이더: `ambient`, `uv`(격리 `env/` + `--frozen` + `PYTHONDONTWRITEBYTECODE=1` + 캐시 우회), `mise`(`mise exec` + 절대 경로 `MISE_DATA_DIR`)
   - 전역 분석 도구 캐시(`UNFOLD_LENS_TOOLS_DIR`, 버전 고정 + SHA-256 체크섬 검증) 및 비침습 런타임 주입(`uv run --with`, `-javaagent`, `NODE_OPTIONS`)
   - 해결된 `toolchains` 버전과 `lockfileHashes` 스냅샷 반환
-- [ ] **`@unfold-lens/runners` 구현**
+- [x] **`@unfold-lens/runners` 구현**
   - 6단계 공통 생명주기 래퍼(락 → 사전 검사 → 도구체인 → 인자 배열 스트리밍·타임아웃 트리 종료 → 사후 검사·예외 뒤처리 → 산출 레코드 발행)
   - `local` Runner(POSIX/Windows 프로세스 트리 종료), `import` Runner(`ImportManifest`·`recordId()`·SHA-256·`..` 검증), `container` Runner(`:ro`+`:rw` 마운트, 이미지 digest, 에뮬레이션 `limits`, `run` 기본 `--network none`)
   - DAP·LSP 대화형 채널 중계(`openChannel`) 및 원시 DAP 메시지 보관(`runs/.../dap/`)
-- [ ] **npm 동적 `import()` 플러그인 로더 구현**
+- [x] **npm 동적 `import()` 플러그인 로더 구현**
   - `@unfold-lens/plugin-sdk` 기반 `pluginApiVersion` 검증 및 레지스트리 등록
   - 대상 저장소 `node_modules/` 자동 로드 원천 차단, 신뢰 설치 환경·전역 플러그인 디렉터리·`config/env.json#plugins` 명시 목록만 허용(`UL-SAFE-005`)
-- [ ] **`@unfold-lens/adapters` 및 `collect`/`import` CLI 연결**
+- [x] **`@unfold-lens/adapters` 및 `collect`/`import` CLI 연결**
   - 정적 4단계(SCIP→LSP→검색→읽기)·동적 4단계(AppMap→DAP→내장 추적/파형→프로세스 경계) 대체 사다리 및 `implementationSearches` 기록
   - 포맷 파서: SCIP, LSP, DAP, LCOV(`TN:` 시나리오 분리), JUnit XML, AppMap
   - 1차 우선 5개 언어 파이프라인: **1. Rust**(`cargo --locked`, `rust-analyzer`, `cargo-llvm-cov`, `lldb-dap`), **2. Lean**(`#print axioms`/`sorryAx`/`implemented_by`, `#eval`), **3~4. JS/TS**(`scip-typescript`, `NODE_V8_COVERAGE`, `js-debug`), **5. Python**(`scip-python`, `coverage.py`, `debugpy`)
@@ -65,3 +65,18 @@
     - **치명적 보안 함정(`mise exec` 자동 신뢰) 발견:** `mise 2026.12.12`는 비대화형 `spawn`에서도 대상 저장소의 `mise.toml`을 자동 신뢰해 `[env]`의 Tera `{{ exec(command='...') }}`를 즉시 실행했다(`POC_EXEC=PWNED` 실증). `MISE_PARANOID=1`은 비-TTY에서 종료 코드 `1`로 차단하고 TTY에서는 프롬프트로 정지한다. 반면 **`MISE_IGNORED_CONFIG_PATHS=<targetRepo>` + Unfold Lens가 정적 파싱한 명시적 `<tool>@<ver>` CLI 전달** 조합은 종료 코드 `0`, `POC_EXEC=NONE`, 대상 변경 0건으로 안전 동작을 확인했다(`UL-SAFE-005` 준수).
     - **오프라인 제어:** 미설치 버전 요청 시 기본 `auto_install=true`/`exec_auto_install=true`로 네트워크를 시도한 뒤 종료 코드 `1`(대상 변경 0건)로 실패하므로, 오프라인/결정적 실행 시 `MISE_AUTO_INSTALL=0`/`MISE_OFFLINE=1` 제어가 필요하다.
     - **미확인:** Linux 및 Windows에서의 `spawn` 동작은 단일 macOS arm64 호스트 제약으로 미실증이며 CI 매트릭스에서 별도 검증한다.
+- **2026-12-20 — M3 1차 구현 완료 (`main` 반영, PoC-1·크로스 OS CI·`elk-rs` 실재현 대기)**
+  - **반영 커밋:**
+    - `4313a697f3b6a9780a1076c6dbb857474617687d` — `feat(runners): @unfold-lens/runners 실행 백엔드·무결성 래퍼·npm 플러그인 로더 구현`
+    - `abccc7604198659f15b60a69cb65465e8a319e1c` — `feat(toolchains): @unfold-lens/toolchains 환경 감지·uv/mise 격리·도구 캐시 구현`
+    - `a543015e9d305de98df12dd41f899f80f2e35692` — `feat(adapters): @unfold-lens/adapters 포맷 파서·단계적 대체·1차 5개 언어 어댑터 구현`
+    - `ab1a0f3133768a31bfd976cd09f87352539ab57a` — `fix(adapters): getRunsDir 경계 검증·동적 대체 limits 레코드 영속화·DAP inbound/outbound 호환`
+    - `89d1957e1f8c7a406b50628be1a09a152418e11d` + `3271deaf64752c4a7e1cea06d8226ad958ab30d4` — `unfold-lens collect` / `import` CLI 연결, `EnvProfile` 전파, 다언어 `implementationSearches` 병합 및 `--level L1` 비정적 어댑터 차단
+  - **구현 요약:**
+    - [packages/toolchains/src/](../../packages/toolchains/src/index.ts): 사전 PoC-2·PoC-3 발견 사항을 직접 반영해 4종 `MISE_*_DIR` 절대 경로 강제·`MISE_IGNORED_CONFIG_PATHS` 정적 파싱 기반 Tera `exec()` 차단·`uv` `setuptools` 안전 모드(`--no-install-project` + `PYTHONPATH` + `--no-sync`)·`uv.lock` 보호·`UNFOLD_LENS_TOOLS_DIR` SHA-256 캐시를 구현.
+    - [packages/runners/src/](../../packages/runners/src/index.ts): 6단계 무결성 래퍼(`lifecycle.ts`), `LocalRunner`, `ImportRunner`, `ContainerRunner`, `RemoteRunner`(M6 스텁), stdio DAP/LSP `openChannel`(`channel.ts`), npm 동적 `import()` 플러그인 로더(`plugins.ts`, 대상 `node_modules/` 직접·심볼릭 링크 차단) 구현.
+    - [packages/adapters/src/](../../packages/adapters/src/index.ts): 7종 포맷 파서(`lcov`, `junit`, `appmap`, `scip`, `lsp`, `dap`, `v8-coverage`), 정적·동적 4단계 대체 사다리, `ImplementationSearchTracker`, 1차 5개 언어(Rust, Lean, JS/TS, Python) 어댑터 구현.
+  - **검증 실행 결과 (`main` 통합 워킹 카피, macOS arm64, Node.js `v26.15.1`):**
+    - `npm run check:deps` → 종료 코드 `0` (`check:deps OK (11 packages, 68 source files verified, 0 cycles).`)
+    - `npm test` → 종료 코드 `0` (`tests 109`, `pass 109`, `fail 0`; [tests/runners.test.mjs](../../tests/runners.test.mjs), [tests/toolchains.test.mjs](../../tests/toolchains.test.mjs), [tests/adapters.test.mjs](../../tests/adapters.test.mjs), [tests/app.test.mjs](../../tests/app.test.mjs), [tests/cli.test.mjs](../../tests/cli.test.mjs) 전부 통과 — macOS arm64에서 실제 `uv`·`mise exec`·`NODE_V8_COVERAGE`·`export → import` 왕복·변조 번들 거부·대상 `node_modules/` 플러그인 차단 검증 포함)
+  - **미완료·미확인 게이트 항목:** ① PoC-1 실제 Docker/Podman 데몬 `:ro`+`:rw` 중첩 마운트·UID/GID·오버레이 실증(샌드박스 소켓 차단), ② 온라인 환경의 실제 PyPI `debugpy`/`coverage`·`pytest -o cache_dir` 실증, ③ `elk-rs` 실저장소 대상 `unfold-lens collect` 재현, ④ Linux·Windows CI 매트릭스(`UL-ACC-002`) 및 크로스 OS `mise`/`uv` 실행은 아직 확인하지 않았다.
