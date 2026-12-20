@@ -16,9 +16,9 @@
 
 [08 문서 8절](../decisions/08-execution-environments-and-runners.md#8-확인하지-않은-것)과 [15 문서](../decisions/15-pre-implementation-spec-hardening.md)의 미검증 환경 가정을 소규모 임시 저장소에서 먼저 실증한다.
 
-- [ ] **PoC-1 (Container 마운트·권한·예외 오버레이):** Docker/Podman에서 대상 루트 `readonly` + `.unfold-lens/` `read-write` 중첩 마운트 동작, UID/GID 소유권, 호스트에 없는 `node_modules/`·`.lake/` 처리 전략 확인
-- [ ] **PoC-2 (Python `uv` 비수정 격리):** `UV_PROJECT_ENVIRONMENT` + `--frozen` + `PYTHONDONTWRITEBYTECODE=1` + `uv run --with debugpy --with coverage` 실행 전후 `git status --porcelain --ignored` 0건 확인
-- [ ] **PoC-3 (`mise exec` 크로스 OS):** 절대 경로 `MISE_DATA_DIR` + `mise exec`가 macOS/Linux/Windows `spawn`에서 대상 디렉터리를 수정하지 않고 동작하는지 확인
+- [ ] **PoC-1 (Container 마운트·권한·예외 오버레이):** *(차단됨 / 미실증 — 샌드박스 소켓 차단)* Docker/Podman에서 대상 루트 `readonly` + `.unfold-lens/` `read-write` 중첩 마운트 동작, UID/GID 소유권, 호스트에 없는 `node_modules/`·`.lake/` 처리 전략 확인 *(비샌드박스/CI 환경에서 별도 실증 필요)*
+- [ ] **PoC-2 (Python `uv` 비수정 격리):** *(부분 실증 — 오프라인 핵심 통과 및 `setuptools`/lockfile 함정 발견)* `UV_PROJECT_ENVIRONMENT` + `--frozen` + `PYTHONDONTWRITEBYTECODE=1` + `uv run --with` 격리 동작을 오프라인 더미 휠로 실증 완료; 실제 PyPI `debugpy`/`coverage`·`pytest -o cache_dir`는 온라인 환경에서 최종 확인 남음
+- [ ] **PoC-3 (`mise exec` 크로스 OS):** *(부분 실증 — macOS arm64 통과 및 4종 `MISE_*_DIR`·자동 신뢰 보안 함정 발견)* macOS arm64 `spawn` 실증 완료; Linux·Windows `spawn`은 CI 매트릭스에서 별도 실증 필요
 
 ## 작업 분해
 
@@ -49,4 +49,19 @@
 
 ## 진행 기록
 
-- *(아직 착수하지 않음)*
+- **2026-12-20 — 사전 PoC 게이트 3건 1차 실증 조사 수행**
+  - **테스트 환경 (확인된 사실):** `Darwin 27.3.0 arm64` (`uid=501(luuvish) gid=20(staff)`), `git 2.56.1`, `node v26.15.1`, `docker 29.10.2`(`/opt/homebrew/bin/docker`), `colima 0.10.3`(`/opt/homebrew/bin/colima`), `uv 0.14.0`, `python3 3.9.6`(`/usr/bin/python3`)·`3.13.18`(`/opt/homebrew/bin/python3.13`), `mise 2026.12.12 macos-arm64`. 무네트워크 샌드박스에서 `/tmp/unfold-lens-poc-*` 임시 디렉터리 전용으로 수행 후 삭제했으며, `podman`·`orb`·`pytest`는 미설치 상태였다(저장소 변경 0건).
+  - **PoC-1 (Container) — 차단됨(미실증):**
+    - `docker 29.10.2`·`colima 0.10.3` CLI 설치는 확인했으나, 샌드박스 소켓/홈 접근 제한으로 데몬 연결이 차단됐다(`docker info`·`docker context ls`·`DOCKER_HOST=unix:///Users/luuvish/.colima/default/docker.sock docker info`·`colima status` 모두 종료 코드 `1`: `~/.docker/config.json`·`~/.docker/contexts/meta`·`~/.colima/default/docker.sock`에 대해 `operation not permitted`/`permission denied`, `/var/run/docker.sock` 및 `~/.docker/run/docker.sock` 미존재).
+    - **미확인:** 호스트 Colima VM 가동 여부, `:ro` `/workspace` + `:rw` `/workspace/.unfold-lens` 중첩 마운트, `--user uid:gid` 소유권, `:ro` 마운트 아래 호스트에 없는 `node_modules/`·`.lake/`에 sub-mount(`tmpfs`/volume) 시 데몬이 호스트에 빈 마운트포인트 디렉터리를 생성해 `git status`를 오염시키는지 여부는 비샌드박스/CI 환경에서 M3 착수 전 반드시 별도 실증해야 한다.
+  - **PoC-2 (Python `uv`) — 오프라인 핵심 통과 + `setuptools`/lockfile 함정 실증 (온라인 도구 미실증):**
+    - **기본 격리:** `[build-system]` 없는 `pyproject.toml`+`uv.lock` 프로젝트에서 `UV_PROJECT_ENVIRONMENT=<abs>/.unfold-lens/env/<commit>/darwin-arm64/venv` + `UV_FROZEN=1` + `PYTHONDONTWRITEBYTECODE=1` + 쓰기 가능 `UV_CACHE_DIR`로 `uv run --offline --python /opt/homebrew/bin/python3.13 ... unittest` 실행 시 종료 코드 `0`, `.venv` 미생성, `uv.lock` SHA-256 불변, `git status --porcelain --ignored` 전/후 모두 `!! .unfold-lens/`만 출력. 대조군(`PYTHONDONTWRITEBYTECODE` 미설정)에서는 `?? __pycache__/`(`.pyc` 2건) 즉시 발생을 확인해 [15 결정](../decisions/15-pre-implementation-spec-hardening.md)의 필수성을 실증했다.
+    - **`--with` 주입 및 `venv` 폴백:** 오프라인 로컬 PEP 427 더미 휠(`poc-debugpy`, `poc-coverage`, `poc-dep`)로 `uv run --offline --no-index --find-links <wheels> --with poc-debugpy --with poc-coverage` 실행 시 종료 코드 `0`, 프로젝트 venv(`.unfold-lens/env/...`)와 `--with` 임시 오버레이(`UV_CACHE_DIR/archive-v0/...`)가 공존하며 대상 무오염 확인(단, `UV_CACHE_DIR` 쓰기 가능 필수). `python3 -m venv` 폴백도 무오염 확인.
+    - **`setuptools` `[build-system]` 함정 발견:** `setuptools.build_meta` 프로젝트에 `uv run --no-editable` 실행 시(종료 코드 `0`) `setuptools`가 대상 트리에 `?? build/`와 `?? src/my_pkg.egg-info/`를 직접 생성했다. 반면 **`uv sync --offline --frozen --no-install-project` + `PYTHONPATH=<src>` + `uv run --offline --no-sync --with ...`** 조합은 종료 코드 `0`과 대상 오염 0건을 유지했다. 네이티브 확장 빌드가 필요한 경우에는 `container` 격리 또는 예외 목록(`build/`, `*.egg-info/`) 뒤처리가 필요하다.
+    - **lockfile 보호 경계:** `pyproject.toml`/`uv.lock` 불일치 시 `UV_FROZEN=1`은 불일치를 무시하고 통과(`0`), `UV_LOCKED=1`은 검증 실패(`1`)하며 둘 다 파일을 수정하지 않았다. `uv.lock` 부재 시 `UV_FROZEN=1`은 실패(`1`)·미생성이나 `UV_FROZEN` 미설정 `uv run`은 대상에 `?? uv.lock`을 자동 생성했다(`--no-project` 또는 `venv` 폴백은 무오염).
+    - **미확인:** 무네트워크 및 `pytest`/`coverage` 미설치 제약으로 실제 PyPI `debugpy`/`coverage` 휠과 `pytest -o cache_dir`는 온라인 환경에서 최종 확인이 필요하다.
+  - **PoC-3 (`mise exec`) — macOS arm64 `spawn` 통과 + 격리·보안 함정 2건 실증 (Linux/Windows 미실증):**
+    - **4종 `MISE_*_DIR` 절대 경로 격리 필수:** `mise 2026.12.12` + Node `spawnSync(..., { shell: false })`에서 `MISE_DATA_DIR`만 지정하면 `~/.local/state/mise/incomplete-installs/.migrated` 쓰기 경고가 발생하고, 상대 경로(`MISE_STATE_DIR=rel-mise-state`)를 주면 대상 루트에 해당 디렉터리가 생성됐다. **`MISE_DATA_DIR`·`MISE_STATE_DIR`·`MISE_CACHE_DIR`·`MISE_CONFIG_DIR` 4종을 모두 절대 경로로 격리**하고 호스트 `__MISE_*`·`MISE_SHELL`을 제거하면 경고 0건·종료 코드 `0`·대상 변경 0건으로 지정 버전(`MISE_DATA_DIR/installs/...`)이 `PATH` 선두로 해석됐다(`@system`은 deprecation 경고 출력하므로 미사용, `ambient`로 폴백).
+    - **치명적 보안 함정(`mise exec` 자동 신뢰) 발견:** `mise 2026.12.12`는 비대화형 `spawn`에서도 대상 저장소의 `mise.toml`을 자동 신뢰해 `[env]`의 Tera `{{ exec(command='...') }}`를 즉시 실행했다(`POC_EXEC=PWNED` 실증). `MISE_PARANOID=1`은 비-TTY에서 종료 코드 `1`로 차단하고 TTY에서는 프롬프트로 정지한다. 반면 **`MISE_IGNORED_CONFIG_PATHS=<targetRepo>` + Unfold Lens가 정적 파싱한 명시적 `<tool>@<ver>` CLI 전달** 조합은 종료 코드 `0`, `POC_EXEC=NONE`, 대상 변경 0건으로 안전 동작을 확인했다(`UL-SAFE-005` 준수).
+    - **오프라인 제어:** 미설치 버전 요청 시 기본 `auto_install=true`/`exec_auto_install=true`로 네트워크를 시도한 뒤 종료 코드 `1`(대상 변경 0건)로 실패하므로, 오프라인/결정적 실행 시 `MISE_AUTO_INSTALL=0`/`MISE_OFFLINE=1` 제어가 필요하다.
+    - **미확인:** Linux 및 Windows에서의 `spawn` 동작은 단일 macOS arm64 호스트 제약으로 미실증이며 CI 매트릭스에서 별도 검증한다.
