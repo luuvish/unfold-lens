@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 미착수 |
+| 상태 | 진행 중 |
 | 선행 마일스톤 | [M1](M1-monorepo-and-core.md) |
 | 대상 패키지 / 자산 | `@unfold-lens/store`, `@unfold-lens/app`, `unfold-lens` (`packages/cli`) |
 | 포함 명세 ID | `UL-ARCH-004`, `UL-ARCH-010`, `UL-ARCH-012`, `UL-ARCH-013`, `UL-ARCH-015`, `UL-FEAT-002`, `UL-FEAT-005`, `UL-FEAT-008`, `UL-FEAT-009`, `UL-FEAT-010`, `UL-CLI-001`, `UL-CLI-002`, `UL-CLI-003`, `UL-CLI-004`, `UL-CLI-005`, `UL-CLI-006`, `UL-CLI-007`, `UL-CLI-008`, `UL-CLI-009`, `UL-DATA-001`, `UL-DATA-003`, `UL-DATA-004`, `UL-DATA-005`, `UL-DATA-010`, `UL-DATA-011`, `UL-DATA-015`, `UL-DATA-017`, `UL-DATA-019`, `UL-SAFE-001`, `UL-SAFE-002`, `UL-SAFE-004`, `UL-ACC-004` |
@@ -14,7 +14,7 @@
 
 ## 작업 분해
 
-- [ ] **`@unfold-lens/store` 구현**
+- [x] **`@unfold-lens/store` 구현**
   - `paths.ts`: 호스트 OS 경로 ↔ POSIX(`/`) 정규화, `..` 탈출 차단, OS별 전역 캐시 경로, Windows `\\?\` 긴 경로 처리 및 `config/env.json#cacheRoot` 해석
   - `git.ts`: git 저장소·`HEAD` 전체 커밋 해시 확인, `git show <commit>:<path>` 원문 조회 및 줄 범위 검증, 바이너리 감지(`{ encoding: 'binary', byteLength, sha256 }`)
   - `integrity.ts`: 대상 저장소 단위 파일 락(`acquireWriteLock`), 사전·사후 `git status --porcelain --ignored` 대조, 예외 목록 신규 생성분만 정리, 예외 밖 변경 시 `IntegrityError`(미복원 중단)
@@ -42,4 +42,16 @@
 
 ## 진행 기록
 
-- *(아직 착수하지 않음)*
+- **2026-12-20 — `@unfold-lens/store` 구현 완료 (`main` 반영)**
+  - **반영 커밋:**
+    - `78f7225d71376b20144e9c40d900ae391352d609` — `feat(store): @unfold-lens/store 저장소·무결성·시크릿·번들 계층 구현`
+    - `0a820ae68638129eaf48293e0b6fcd91eef26b15` — `fix(store): 번들 scenario 필터 verdict 포함·importBundle 선검사·run.at.directory 경계 검증`
+  - **구현 요약:**
+    - [packages/store/src/paths.ts](../../packages/store/src/paths.ts), [git.ts](../../packages/store/src/git.ts), [secrets.ts](../../packages/store/src/secrets.ts), [integrity.ts](../../packages/store/src/integrity.ts), [lens-store.ts](../../packages/store/src/lens-store.ts), [index.ts](../../packages/store/src/index.ts), [packages/store/package.json](../../packages/store/package.json) 및 단위·통합 테스트 [tests/store.test.mjs](../../tests/store.test.mjs) 작성.
+    - `@unfold-lens/core`와 Node 표준 모듈(`node:fs/promises`, `node:path`, `node:child_process`, `node:crypto`)만 사용하며, POSIX 경로 정규화·Windows `\\?\` 확장 경로, `-c core.quotepath=false` 인자 배열 `git` 호출 및 바이너리 안전 조회(`{ encoding: 'binary', byteLength, sha256 }`), `.unfold-lens/.lock` 락·사전/사후 무결성 검사(신규 예외만 정리·기존 예외 보존·추적 파일 변조 시 미복원 `IntegrityError`), 민감 환경 변수 차단·비밀 패턴 경고, 불변 레코드(`recordId()` 재검증 `CorruptionError`)·`reviews/`·`annotate` 헬퍼·`explanations/`·`config/env.json`·`scenarios/`·`readArtifactSlice()`, `exportBundle`→`verifyImportBundle`→충돌 선검사 기반 `importBundle` 구현.
+  - **검증 실행 결과 (`main` 통합 워킹 카피, macOS arm64, Node.js `v26.15.1`, TypeScript `7.1.2`):**
+    - `npm run build` (`tsc -b`) → 종료 코드 `0`
+    - `npm run typecheck` (`tsc -b --force`) → 종료 코드 `0`
+    - `npm run check:deps` → 종료 코드 `0` (`check:deps OK (11 packages, 21 source files verified, 0 cycles).`)
+    - `npm test` → 종료 코드 `0` (`tests 42`, `pass 42`, `fail 0`; [tests/store.test.mjs](../../tests/store.test.mjs) 10건 전부 통과)
+  - **남은 작업 및 미확인 범위:** `@unfold-lens/app` 및 `unfold-lens`(`packages/cli`) 기본 명령과 종단 간 CLI 흐름(`init → doctor → annotate → review → explain --validate → export`)은 아직 미구현이다. Windows 실제 호스트의 `LongPathsEnabled`·`\\?\` 긴 경로·CRLF 동작과 Linux 호스트 실행은 아직 확인하지 않았다(현재 macOS arm64에서만 실증).
