@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Unfold Lens CLI entrypoint.",
   "bin": {
-    "unfold-lens": "./dist/index.js"
+    "unfold-lens": "./dist/bin.js"
   },
   "exports": {
     ".": {

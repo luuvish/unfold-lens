@@ -2397,3 +2397,30 @@ export class LensStore {
 export function openLensStore(targetRoot: string): LensStore {
   return new LensStore(targetRoot);
 }
+
+/**
+ * 외부 경로의 JSON 파일을 안전하게 읽어 파싱한다 (`annotate --from-file`용).
+ * 파일이 없으면 `SchemaError`, JSON 파싱 실패 또는 읽기 손상은 `CorruptionError`를 던진다.
+ */
+export async function readExternalJsonFile(filePath: string): Promise<unknown> {
+  if (typeof filePath !== 'string' || filePath.trim().length === 0) {
+    throw new SchemaError('JSON file path must be a non-empty string', { path: 'filePath' });
+  }
+  const resolved = path.resolve(filePath);
+  let raw: string;
+  try {
+    raw = await readFile(toFsPath(resolved), 'utf8');
+  } catch (err) {
+    if (getErrnoCode(err) === 'ENOENT') {
+      throw new SchemaError(`JSON file not found: ${resolved}`, {
+        path: resolved,
+        cause: err,
+      });
+    }
+    throw new CorruptionError(`Failed to read JSON file: ${resolved}`, {
+      path: resolved,
+      cause: err,
+    });
+  }
+  return parseJsonOrThrowCorruption(raw, resolved);
+}

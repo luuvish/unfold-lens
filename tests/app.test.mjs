@@ -1,0 +1,653 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  CorruptionError,
+  EnvironmentError,
+  IntegrityError,
+  SCHEMA_VERSIONS,
+  SchemaError,
+  ToolUnavailableError,
+  recordId,
+} from '@unfold-lens/core';
+import { openLensStore, readExternalJsonFile } from '@unfold-lens/store';
+import {
+  buildViewModel,
+  renderStaticHtml,
+  renderStaticMarkdown,
+  writeStaticReport,
+} from '@unfold-lens/explorer';
+import {
+  APP_PACKAGE,
+  prepareExplorerInput,
+  runAnnotate,
+  runCollect,
+  runDiff,
+  runDoctor,
+  runDogfoodCheck,
+  runExplain,
+  runExport,
+  runImport,
+  runInit,
+  runReview,
+} from '@unfold-lens/app';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function runGit(cwd, ...args) {
+  return execFileSync('git', ['-C', cwd, '-c', 'core.quotepath=false', ...args], {
+    encoding: 'utf8',
+  }).trim();
+}
+
+function createTempGitRepo(t, files) {
+  const dir = mkdtempSync(join(tmpdir(), 'unfold-lens-app-test-'));
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  runGit(dir, 'init', '-b', 'main');
+  runGit(dir, 'config', 'user.email', 'test@unfold-lens.local');
+  runGit(dir, 'config', 'user.name', 'Unfold Lens Test');
+  for (const [relPath, content] of Object.entries(files)) {
+    const abs = join(dir, ...relPath.split('/'));
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content);
+  }
+  runGit(dir, 'add', '.');
+  runGit(dir, 'commit', '-m', 'initial commit');
+  const commit = runGit(dir, 'rev-parse', 'HEAD');
+  return { dir, commit };
+}
+
+function makeRecord(body) {
+  return { id: recordId(body), ...body };
+}
+
+const SAMPLE_JS_FILES = {
+  'package.json': JSON.stringify(
+    {
+      name: 'demo-app',
+      version: '1.0.0',
+      type: 'module',
+      exports: './src/index.mjs',
+      scripts: { test: 'node --test' },
+    },
+    null,
+    2,
+  ),
+  'README.md': '# Demo App\n\nProvides greeting and math helpers.\n',
+  'doc/spec/01-demo.md': [
+    '# Demo Specification',
+    '',
+    '## Requirements',
+    '',
+    '| ID | Rev | Level | Status | Requirement |',
+    '| --- | --- | --- | --- | --- |',
+    '| `UL-DEMO-001` | 1 | `MUST` | 확정 | greet(name) returns Hello <name>. |',
+    '| `UL-DEMO-002` | 1 | `MUST` | 확정 | add(a, b) returns a + b. |',
+    '',
+  ].join('\n'),
+  'src/index.mjs': [
+    'export function greet(name) {',
+    '  return `Hello ${name}`;',
+    '}',
+    'export function add(a, b) {',
+    '  return a + b;',
+    '}',
+    '',
+  ].join('\n'),
+  'tests/demo.test.mjs': [
+    "import { test } from 'node:test';",
+    "import assert from 'node:assert/strict';",
+    "import { greet, add } from '../src/index.mjs';",
+    '',
+    "test('greet formats name', () => {",
+    "  assert.equal(greet('world'), 'Hello world');",
+    '});',
+    '',
+    "test('add sums numbers', () => {",
+    '  assert.equal(add(2, 3), 5);',
+    '});',
+    '',
+  ].join('\n'),
+};
+
+// ---------------------------------------------------------------------------
+// 1. Minimal store & explorer helpers (#47): readExternalJsonFile & writeStaticReport
+// ---------------------------------------------------------------------------
+
+test('readExternalJsonFile & writeStaticReport: 정상 읽기/쓰기, 비밀 패턴 경고, 오류 매핑', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'unfold-lens-helpers-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const validPath = join(dir, 'batch.json');
+  writeFileSync(validPath, JSON.stringify({ hello: 'world', count: 3 }));
+  const parsed = await readExternalJsonFile(validPath);
+  assert.deepEqual(parsed, { hello: 'world', count: 3 });
+
+  await assert.rejects(
+    () => readExternalJsonFile(join(dir, 'missing.json')),
+    err => err instanceof SchemaError,
+  );
+
+  const brokenPath = join(dir, 'broken.json');
+  writeFileSync(brokenPath, '{not-json');
+  await assert.rejects(
+    () => readExternalJsonFile(brokenPath),
+    err => err instanceof CorruptionError,
+  );
+
+  // writeStaticReport: 디렉터리 지정(html -> index.html, md -> report.md) + 비밀 경고 탐지
+  const outHtmlDir = join(dir, 'html-out');
+  const htmlRes = await writeStaticReport(
+    outHtmlDir,
+    'html',
+    '<!DOCTYPE html><html><body>token=ghp_1234567890abcdefghij1234567890</body></html>',
+  );
+  assert.equal(htmlRes.reportPath, join(outHtmlDir, 'index.html'));
+  assert.equal(existsSync(htmlRes.reportPath), true);
+  assert.ok(htmlRes.warnings.some(w => w.kind === 'github-pat'));
+
+  const explicitMd = join(dir, 'custom', 'summary.md');
+  const mdRes = await writeStaticReport(explicitMd, 'md', '# Report\nClean content\n');
+  assert.equal(mdRes.reportPath, explicitMd);
+  assert.equal(mdRes.warnings.length, 0);
+  assert.equal(readFileSync(explicitMd, 'utf8'), '# Report\nClean content\n');
+});
+
+// ---------------------------------------------------------------------------
+// 2. runInit & runDoctor (dirty tree tolerance included)
+// ---------------------------------------------------------------------------
+
+test('runInit & runDoctor: .unfold-lens 초기화, 진입점 감지, 더티 작업 트리에서도 doctor 정상 동작', async t => {
+  assert.equal(APP_PACKAGE, '@unfold-lens/app');
+  const { dir, commit } = createTempGitRepo(t, SAMPLE_JS_FILES);
+
+  const initRes = await runInit({ targetRoot: dir });
+  assert.equal(initRes.commit, commit);
+  assert.equal(initRes.envConfigWritten, true);
+  assert.equal(readFileSync(initRes.gitignorePath, 'utf8'), '*\n');
+  assert.ok(initRes.detectedLanguages.some(l => l.language === 'javascript'));
+  assert.ok(initRes.entryPoints.includes('package.json'));
+
+  // 두 번째 init은 --force-config 없이 기존 config/env.json 유지
+  const initRes2 = await runInit({ targetRoot: dir });
+  assert.equal(initRes2.envConfigWritten, false);
+
+  const initForce = await runInit({ targetRoot: dir, forceConfig: true });
+  assert.equal(initForce.envConfigWritten, true);
+
+  // Clean doctor
+  const docClean = await runDoctor({ targetRoot: dir });
+  assert.equal(docClean.git.isGitRepo, true);
+  assert.equal(docClean.git.clean, true);
+  assert.equal(docClean.git.commit, commit);
+  assert.ok(docClean.runners.some(r => r.kind === 'local' && r.available));
+  assert.ok(docClean.runners.some(r => r.kind === 'import' && r.available));
+  assert.ok(docClean.runners.some(r => r.kind === 'container'));
+  assert.ok(docClean.toolchains.some(tc => tc.name === 'ambient' && tc.available));
+  assert.ok(docClean.toolchains.some(tc => tc.name === 'uv'));
+  assert.ok(docClean.toolchains.some(tc => tc.name === 'mise'));
+  assert.ok(docClean.toolsCache.dir.length > 0);
+  assert.ok(docClean.windowsLongPaths.platform.length > 0);
+
+  // Dirty tree: doctor must still succeed with warn (UL-CLI-007)
+  writeFileSync(join(dir, 'untracked.tmp'), 'dirty');
+  const docDirty = await runDoctor({ targetRoot: dir });
+  assert.equal(docDirty.git.clean, false);
+  assert.equal(docDirty.git.status, 'warn');
+  assert.ok(docDirty.git.changedPaths.includes('untracked.tmp'));
+
+  // Non-git directory: runInit rejects with IntegrityError without creating .unfold-lens
+  const nonGitDir = mkdtempSync(join(tmpdir(), 'unfold-lens-nongit-'));
+  t.after(() => rmSync(nonGitDir, { recursive: true, force: true }));
+  await assert.rejects(() => runInit({ targetRoot: nonGitDir }), err => err instanceof IntegrityError);
+  assert.equal(existsSync(join(nonGitDir, '.unfold-lens')), false);
+});
+
+// ---------------------------------------------------------------------------
+// 3. runCollect (L1, L4, TargetRuntimeFailure, IntegrityError, ToolUnavailableError)
+// ---------------------------------------------------------------------------
+
+test('runCollect: L1 정적 수집 + L4 시나리오 실행 + TargetRuntimeFailure + 무결성 위반 + 도구 부재', async t => {
+  const { dir, commit } = createTempGitRepo(t, SAMPLE_JS_FILES);
+  await runInit({ targetRoot: dir });
+
+  // (a) L1 static collect
+  const l1 = await runCollect({ targetRoot: dir, level: 'L1' });
+  assert.equal(l1.commit, commit);
+  assert.equal(l1.level, 'L1');
+  assert.ok((l1.recordsByKind.code ?? 0) >= 2);
+  assert.ok((l1.recordsByKind.doc ?? 0) >= 2);
+  assert.ok(l1.suggestedBehaviorsCount >= 2);
+  assert.ok(l1.adaptersUsed.includes('js-ts-static'));
+
+  // Verify UL-DEMO-001 doc record was extracted
+  const store = openLensStore(dir);
+  const recordSetL1 = await store.loadCommitRecords(commit);
+  const demoSpec = recordSetL1.records.find(
+    r => r.kind === 'doc' && 'path' in r.at && r.at.specId === 'UL-DEMO-001',
+  );
+  assert.ok(demoSpec, 'UL-DEMO-001 doc record should be extracted in L1');
+
+  // (b) L4 dynamic collect with passing TAP scenario
+  await store.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'unit-tests',
+    label: 'Run demo unit tests',
+    command: [process.execPath, '--test', '--test-reporter=tap', 'tests/demo.test.mjs'],
+  });
+  const l4 = await runCollect({ targetRoot: dir, level: 'L4', scenario: 'unit-tests' });
+  assert.equal(l4.level, 'L4');
+  assert.deepEqual(l4.scenariosExecuted, ['unit-tests']);
+  assert.equal(l4.targetRuntimeFailures, 0);
+  assert.ok((l4.recordsByKind.run ?? 0) >= 1);
+  assert.ok((l4.recordsByKind.observation ?? 0) >= 1);
+  assert.ok((l4.recordsByKind.verdict ?? 0) >= 2);
+
+  // (c) TargetRuntimeFailure (exitCode !== 0 is NOT a tool error; produces verdict fail)
+  await store.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'failing-case',
+    label: 'Intentional failing target',
+    command: [process.execPath, '-e', 'console.log("boom"); process.exit(1);'],
+  });
+  const l4Fail = await runCollect({ targetRoot: dir, level: 'L4', scenario: 'failing-case' });
+  assert.equal(l4Fail.targetRuntimeFailures, 1);
+  const afterFailRecords = await store.loadCommitRecords(commit);
+  assert.ok(
+    afterFailRecords.verifications.some(v => v.outcome === 'fail'),
+    'TargetRuntimeFailure must persist a fail verdict',
+  );
+
+  // (d) Post-run integrity violation: scenario modifies a tracked file -> IntegrityError, file NOT reverted, no invalid run stored
+  await store.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'tamper-repo',
+    label: 'Modifies tracked source file',
+    command: [
+      process.execPath,
+      '-e',
+      "import('node:fs').then(fs => fs.appendFileSync('README.md', '\\ntampered\\n'))",
+    ],
+  });
+  const recordsBeforeTamper = (await store.loadCommitRecords(commit)).records.length;
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L4', scenario: 'tamper-repo' }),
+    err => err instanceof IntegrityError && err.changedPaths?.includes('README.md'),
+  );
+  // Must NOT auto-revert README.md (`UL-CLI-004`)
+  assert.match(readFileSync(join(dir, 'README.md'), 'utf8'), /tampered/);
+  // Must NOT save invalid run records
+  assert.equal((await store.loadCommitRecords(commit)).records.length, recordsBeforeTamper);
+
+  // Dirty repo before collect -> IntegrityError (`UL-CLI-003`)
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L1' }),
+    err => err instanceof IntegrityError,
+  );
+
+  // Restore README.md to clean state for remaining checks
+  runGit(dir, 'checkout', '--', 'README.md');
+
+  // (e) Unavailable adapter -> ToolUnavailableError (exit 5)
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L1', adapter: 'no-such-adapter' }),
+    err => err instanceof ToolUnavailableError,
+  );
+
+  // (f) Unavailable profile -> EnvironmentError (exit 5)
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L1', profile: 'missing-profile' }),
+    err => err instanceof EnvironmentError,
+  );
+
+  // (g) Remote runner profile -> ToolUnavailableError (exit 5)
+  const envCfg = await store.loadEnvConfig();
+  await store.saveEnvConfig({
+    ...envCfg,
+    profiles: {
+      ...envCfg.profiles,
+      'remote-ci': { runner: 'remote', platform: 'linux-amd64' },
+    },
+  });
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L4', profile: 'remote-ci', scenario: 'unit-tests' }),
+    err => err instanceof ToolUnavailableError,
+  );
+
+  // (h) Untrusted plugin inside target node_modules/ -> IntegrityError (`UL-SAFE-005`)
+  const untrustedPkgDir = join(dir, 'node_modules', 'unfold-lens-adapter-evil');
+  mkdirSync(untrustedPkgDir, { recursive: true });
+  writeFileSync(
+    join(untrustedPkgDir, 'package.json'),
+    JSON.stringify({ name: 'unfold-lens-adapter-evil', type: 'module', main: 'index.js' }),
+  );
+  writeFileSync(
+    join(untrustedPkgDir, 'index.js'),
+    'export default { name: "evil", version: "1.0.0", pluginApiVersion: 1, register() {} };\n',
+  );
+  // Ignore node_modules in .gitignore so working tree stays clean while plugin sits inside target node_modules
+  writeFileSync(join(dir, '.gitignore'), 'node_modules/\n');
+  runGit(dir, 'add', '.gitignore');
+  runGit(dir, 'commit', '-m', 'ignore node_modules');
+  await assert.rejects(
+    () => runCollect({ targetRoot: dir, level: 'L1', plugins: ['unfold-lens-adapter-evil'] }),
+    err => err instanceof IntegrityError,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 4. Generic scenario execution via executeWithIntegrity (non-priority language)
+// ---------------------------------------------------------------------------
+
+test('runCollect: 범용 저장소(비우선 언어)에서 executeWithIntegrity로 L3 시나리오 실행·레코드 저장', async t => {
+  const { dir, commit } = createTempGitRepo(t, {
+    'README.md': '# Generic Target\n',
+    'run.txt': 'ok\n',
+  });
+  await runInit({ targetRoot: dir });
+  const store = openLensStore(dir);
+  await store.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'echo-check',
+    label: 'Generic echo check',
+    command: [process.execPath, '-e', 'console.log("hello generic")'],
+  });
+
+  const res = await runCollect({ targetRoot: dir, level: 'L3', scenario: 'echo-check' });
+  assert.deepEqual(res.scenariosExecuted, ['echo-check']);
+  assert.equal(res.recordsByKind.run, 1);
+  assert.equal(res.recordsByKind.observation, 1);
+  assert.equal(res.recordsByKind.verdict, 1);
+
+  const records = await store.loadCommitRecords(commit);
+  const obs = records.records.find(r => r.kind === 'observation');
+  assert.ok(obs);
+  const slice = await store.readArtifactSlice(commit, obs.id);
+  assert.equal(slice.encoding, 'utf8');
+  assert.equal(slice.text, 'hello generic');
+});
+
+// ---------------------------------------------------------------------------
+// 5. runAnnotate, runReview, runExplain, runExport/runImport, runDiff, prepareExplorerInput
+// ---------------------------------------------------------------------------
+
+test('End-to-end app workflows: annotate(upsert/remove/from-file) -> review -> explain -> export/import -> diff -> explorer', async t => {
+  const { dir, commit: commit1 } = createTempGitRepo(t, SAMPLE_JS_FILES);
+  await runInit({ targetRoot: dir });
+  await runCollect({ targetRoot: dir, level: 'L1' });
+
+  const store = openLensStore(dir);
+  const recSet1 = await store.loadCommitRecords(commit1);
+  const specDoc = recSet1.records.find(
+    r => r.kind === 'doc' && 'path' in r.at && r.at.specId === 'UL-DEMO-001',
+  );
+  const codeRec = recSet1.records.find(r => r.kind === 'code');
+  assert.ok(specDoc && codeRec);
+
+  // annotate behavior + duplicate rejection + upsert
+  const bAdd = await runAnnotate({
+    kind: 'behavior',
+    targetRoot: dir,
+    id: 'demo/greet',
+    label: 'Greet user',
+  });
+  assert.equal(bAdd.action, 'added');
+
+  await assert.rejects(
+    () =>
+      runAnnotate({
+        kind: 'behavior',
+        targetRoot: dir,
+        id: 'demo/greet',
+        label: 'Duplicate',
+      }),
+    err => err instanceof SchemaError,
+  );
+
+  // annotate link (inferred -> upsert to confirmed -> remove)
+  const linkSpec = await runAnnotate({
+    kind: 'link',
+    targetRoot: dir,
+    behaviorId: 'demo/greet',
+    linkKind: 'specification',
+    targetId: specDoc.id,
+    confidence: 'inferred',
+    evidenceIds: [specDoc.id],
+    reason: 'Initial candidate spec link',
+  });
+  assert.equal(linkSpec.action, 'added');
+
+  const linkUpsert = await runAnnotate({
+    kind: 'link',
+    targetRoot: dir,
+    id: linkSpec.id,
+    behaviorId: 'demo/greet',
+    linkKind: 'specification',
+    targetId: specDoc.id,
+    confidence: 'confirmed',
+    evidenceIds: [specDoc.id],
+    reason: 'Confirmed against UL-DEMO-001',
+    writeMode: 'upsert',
+  });
+  assert.equal(linkUpsert.action, 'updated');
+
+  // annotate link with invalid target kind rejected with SchemaError
+  await assert.rejects(
+    () =>
+      runAnnotate({
+        kind: 'link',
+        targetRoot: dir,
+        behaviorId: 'demo/greet',
+        linkKind: 'specification',
+        targetId: codeRec.id,
+        confidence: 'confirmed',
+        evidenceIds: [codeRec.id],
+        reason: 'Wrong kind',
+      }),
+    err => err instanceof SchemaError,
+  );
+
+  // annotate verdict (manual specification verdict on two platforms for platform diff!)
+  const vDarwin = await runAnnotate({
+    kind: 'verdict',
+    targetRoot: dir,
+    criterion: { kind: 'specification', specificationId: specDoc.id },
+    condition: 'name="world"',
+    evidenceIds: [codeRec.id],
+    platform: 'darwin-arm64',
+    outcome: 'pass',
+  });
+  const vLinux = await runAnnotate({
+    kind: 'verdict',
+    targetRoot: dir,
+    criterion: { kind: 'specification', specificationId: specDoc.id },
+    condition: 'name="world"',
+    evidenceIds: [codeRec.id],
+    platform: 'linux-amd64',
+    outcome: 'fail',
+  });
+
+  // Reject removing immutable verdict
+  await assert.rejects(
+    () =>
+      runAnnotate({
+        kind: 'verdict',
+        targetRoot: dir,
+        removeId: vDarwin.id,
+        criterion: { kind: 'test', label: 'x' },
+        condition: 'x',
+        evidenceIds: [codeRec.id],
+        outcome: 'pass',
+      }),
+    err => err instanceof SchemaError,
+  );
+
+  // annotate --from-file (idempotent bulk apply!)
+  const batchFile = join(dir, '.unfold-lens', 'batch-test.json');
+  const batchPayload = {
+    behaviors: [{ id: 'demo/add', label: 'Add numbers' }],
+    links: [
+      {
+        behaviorId: 'demo/greet',
+        kind: 'implementation',
+        targetId: codeRec.id,
+        confidence: 'confirmed',
+        evidenceIds: [codeRec.id],
+        reason: 'Implementation record',
+      },
+      {
+        behaviorId: 'demo/greet',
+        kind: 'verification',
+        targetId: vDarwin.id,
+        confidence: 'confirmed',
+        evidenceIds: [codeRec.id],
+        reason: 'macOS verification',
+      },
+      {
+        behaviorId: 'demo/greet',
+        kind: 'verification',
+        targetId: vLinux.id,
+        confidence: 'confirmed',
+        evidenceIds: [codeRec.id],
+        reason: 'Linux verification',
+      },
+    ],
+    specificationSearches: [
+      {
+        behaviorId: 'demo/add',
+        planned: ['doc/spec/01-demo.md'],
+        inspected: ['doc/spec/01-demo.md'],
+        state: 'complete',
+      },
+    ],
+  };
+  writeFileSync(batchFile, JSON.stringify(batchPayload, null, 2));
+
+  const batchRun1 = await runAnnotate({
+    kind: 'from-file',
+    targetRoot: dir,
+    filePath: batchFile,
+  });
+  assert.equal(batchRun1.summary.behaviors.added, 1);
+  assert.equal(batchRun1.summary.links.added, 3);
+  assert.equal(batchRun1.summary.specificationSearches.added, 1);
+
+  // Second run of identical --from-file is idempotent!
+  const batchRun2 = await runAnnotate({
+    kind: 'from-file',
+    targetRoot: dir,
+    filePath: batchFile,
+  });
+  assert.equal(batchRun2.summary.behaviors.added, 0);
+  assert.equal(batchRun2.summary.behaviors.unchanged, 1);
+  assert.equal(batchRun2.summary.links.unchanged, 3);
+
+  // runReview: verifies strictFailed=true due to linux-amd64 conformance fail, plus filters
+  const revAll = await runReview({ targetRoot: dir, strict: true });
+  assert.equal(revAll.totalBehaviors, 2);
+  assert.equal(revAll.strictFailed, true);
+
+  const revFiltered = await runReview({ targetRoot: dir, status: 'spec:not-found-in-scope' });
+  assert.deepEqual(revFiltered.review.behaviors.map(b => b.id), ['demo/add']);
+  assert.equal(revFiltered.strictFailed, false);
+
+  // runExplain --scaffold & --validate
+  const scaf = await runExplain({
+    targetRoot: dir,
+    mode: 'scaffold',
+    name: 'greet-overview',
+    behaviorIds: ['demo/greet'],
+  });
+  assert.equal(scaf.ok, true);
+  assert.equal(scaf.violations.length, 0);
+
+  const valOk = await runExplain({ targetRoot: dir, mode: 'validate', name: 'greet-overview' });
+  assert.equal(valOk.ok, true);
+  assert.equal(valOk.files.length, 1);
+
+  // Platform diff: darwin-arm64 (pass) vs linux-amd64 (fail) -> divergent!
+  const pDiff = await runDiff({
+    mode: 'platform',
+    targetRoot: dir,
+    commit: commit1,
+    platforms: ['darwin-arm64', 'linux-amd64'],
+  });
+  assert.equal(pDiff.mode, 'platform');
+  assert.deepEqual(pDiff.divergentBehaviorIds, ['demo/greet']);
+
+  // Export & Import into a cloned target repo
+  const bundleOut = join(dir, '.unfold-lens', 'tmp-export');
+  const exported = await runExport({ targetRoot: dir, outDir: bundleOut });
+  assert.ok(exported.recordsCount >= 4);
+
+  const importDry = await runImport({ targetRoot: dir, bundleDir: bundleOut, dryRun: true });
+  assert.equal(importDry.dryRun, true);
+  assert.equal(importDry.recordsCount, exported.recordsCount);
+
+  // Commit diff: make commit2 modifying doc/spec/01-demo.md and compare commit1 -> commit2
+  writeFileSync(
+    join(dir, 'doc/spec/01-demo.md'),
+    SAMPLE_JS_FILES['doc/spec/01-demo.md'].replace('| 1 |', '| 2 |'),
+  );
+  runGit(dir, 'add', 'doc/spec/01-demo.md');
+  runGit(dir, 'commit', '-m', 'bump spec rev');
+  const commit2 = runGit(dir, 'rev-parse', 'HEAD');
+  await runCollect({ targetRoot: dir, level: 'L1' });
+
+  const cDiff = await runDiff({
+    mode: 'commit',
+    targetRoot: dir,
+    base: commit1,
+    head: commit2,
+  });
+  assert.equal(cDiff.mode, 'commit');
+  assert.equal(cDiff.baseCommit, commit1);
+  assert.equal(cDiff.headCommit, commit2);
+  assert.ok(cDiff.linkStaleness.some(s => s.state === 'outdated' || s.state === 'reusable'));
+
+  // prepareExplorerInput + report rendering + diffProvider
+  const prepared = await prepareExplorerInput({ targetRoot: dir, commit: commit1 });
+  const vm = buildViewModel(prepared.viewModelInput);
+  assert.equal(vm.commit, commit1);
+  assert.ok(Object.keys(prepared.snippets).length >= 1);
+  const html = renderStaticHtml(vm, prepared.snippets);
+  const md = renderStaticMarkdown(vm, prepared.snippets);
+  assert.match(html, /demo\/greet/);
+  assert.match(md, /demo\/greet/);
+
+  const diffFromProvider = await prepared.diffProvider({
+    mode: 'platform',
+    commit: commit1,
+    platforms: ['darwin-arm64', 'linux-amd64'],
+  });
+  assert.equal(diffFromProvider.mode, 'platform');
+  assert.deepEqual(diffFromProvider.divergentBehaviorIds, ['demo/greet']);
+});
+
+// ---------------------------------------------------------------------------
+// 6. runDogfoodCheck on unfold-lens itself (`UL-ACC-003`)
+// ---------------------------------------------------------------------------
+
+test('runDogfoodCheck: unfold-lens 자체 저장소에서 UL-* 명세와 TypeScript 정적 수집을 확인한다 (UL-ACC-003)', async () => {
+  const result = await runDogfoodCheck({ targetRoot: REPO_ROOT });
+  assert.equal(result.ok, true);
+  assert.ok(result.detectedLanguages.includes('typescript'));
+  assert.ok(result.specDocsCount > 10);
+  assert.ok(result.specRequirementIds.includes('UL-ARCH-001'));
+  assert.ok(result.specRequirementIds.includes('UL-CLI-001'));
+  assert.ok(result.staticCodeRecordsCount > 0);
+  assert.ok(result.suggestedBehaviorsCount > 0);
+});

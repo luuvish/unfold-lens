@@ -17,4 +17,7 @@ export const APP_LAYER_PACKAGES = [
   INCREMENTAL_PACKAGE,
 ] as const;
 
+export * from './orchestrator.js';
+export * from './workflows.js';
+
 export type { LensStore, PluginRegistry, ReviewInput, ReviewOutput };
