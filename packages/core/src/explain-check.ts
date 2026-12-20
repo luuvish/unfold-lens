@@ -84,7 +84,9 @@ export function validateExplanation(
   const violations: ExplanationViolation[] = [];
 
   const checkRef = (ref: EvidenceRef, path: string): void => {
-    const allowedKinds = BASIS_ALLOWED_KINDS[ref.basis as EvidenceBasis];
+    const allowedKinds = typeof ref.basis === 'string' && Object.hasOwn(BASIS_ALLOWED_KINDS, ref.basis)
+      ? BASIS_ALLOWED_KINDS[ref.basis as EvidenceBasis]
+      : undefined;
     if (!allowedKinds) {
       violations.push({
         code: 'invalid-basis',

@@ -32,6 +32,11 @@ test('NaN, Infinity, -Infinity 등 비유한 숫자를 거부한다', () => {
     assert.throws(() => recordId({ ...base, at: { nested: [1, bad] } }), SchemaError);
   }
   assert.throws(() => canonicalJson([1, undefined]), SchemaError);
+  // 희소 배열([1, , 3])의 빈 슬롯도 유효하지 않은 JSON이 되지 않도록 SchemaError로 거부한다.
+  // eslint-disable-next-line no-sparse-arrays
+  const sparse = [1, , 3];
+  assert.throws(() => canonicalJson(sparse), SchemaError);
+  assert.throws(() => recordId({ ...base, at: { sparse } }), SchemaError);
   assert.throws(() => recordId(/** @type {any} */ (null)), SchemaError);
   assert.throws(() => recordId(/** @type {any} */ ([])), SchemaError);
 });

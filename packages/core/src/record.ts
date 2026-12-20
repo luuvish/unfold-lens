@@ -14,9 +14,9 @@ export function canonicalJson(value: unknown): string {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    const items = value.map((item, index) => {
+    const items = Array.from(value, (item, index) => {
       if (item === undefined) {
-        throw new SchemaError(`Undefined array element at index ${index} is not allowed in canonical JSON`);
+        throw new SchemaError(`Undefined or sparse array element at index ${index} is not allowed in canonical JSON`);
       }
       return canonicalJson(item);
     });

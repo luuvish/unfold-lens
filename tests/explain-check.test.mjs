@@ -246,3 +246,30 @@ test('sentences·comparisons·diagrams 전역의 commit 불일치, 누락 레코
     records: [records[0], records[0]],
   }), SchemaError);
 });
+
+test('프로토타입 속성 이름(toString, constructor 등) basis도 TypeError 없이 invalid-basis로 보고한다', () => {
+  const protoBasis = {
+    ...validExplanation,
+    sentences: [
+      {
+        text: '프로토타입 키 테스트',
+        evidence: [
+          { id: 'rec-obs', basis: /** @type {any} */ ('toString') },
+          { id: 'rec-doc', basis: /** @type {any} */ ('constructor') },
+          { id: 'rec-code', basis: /** @type {any} */ ('__proto__') },
+        ],
+      },
+    ],
+    comparisons: undefined,
+    diagrams: undefined,
+  };
+  const violations = validateExplanation({ explanation: protoBasis, records });
+  assert.deepEqual(
+    violations.map(v => [v.code, v.path, v.basis]),
+    [
+      ['invalid-basis', 'sentences[0].evidence[0]', 'toString'],
+      ['invalid-basis', 'sentences[0].evidence[1]', 'constructor'],
+      ['invalid-basis', 'sentences[0].evidence[2]', '__proto__'],
+    ],
+  );
+});

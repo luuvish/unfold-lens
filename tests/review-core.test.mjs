@@ -185,10 +185,14 @@ test('verdict.platform을 verifications와 conformance에 그대로 보존·전�
   // 플랫폼이 서로 다르면 conformanceConflicts로 취급하지 않는다.
   assert.deepEqual(row.conformanceConflicts, []);
 
-  // 빈 문자열 platform은 SchemaError로 거부한다.
+  // 빈 문자열 및 비문자열 platform은 SchemaError로 거부한다.
   assert.throws(() => reviewBehaviors({
     ...base,
     verifications: [{ ...darwinVerdict, platform: '   ' }],
+  }), SchemaError);
+  assert.throws(() => reviewBehaviors({
+    ...base,
+    verifications: [{ ...darwinVerdict, platform: /** @type {any} */ (123) }],
   }), SchemaError);
 });
 

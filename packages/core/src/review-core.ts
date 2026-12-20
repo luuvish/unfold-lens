@@ -179,7 +179,10 @@ export function reviewBehaviors(input: ReviewInput): ReviewOutput {
   }
   for (let i = 0; i < input.verifications.length; i++) {
     const verdict = input.verifications[i];
-    if (verdict.platform !== undefined && verdict.platform.trim().length === 0) {
+    if (
+      verdict.platform !== undefined &&
+      (typeof verdict.platform !== 'string' || verdict.platform.trim().length === 0)
+    ) {
       throw new SchemaError(`verifications[${i}].platform must be a non-empty string when present`, {
         path: `verifications[${i}].platform`,
       });
