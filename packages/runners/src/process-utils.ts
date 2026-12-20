@@ -1,5 +1,11 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { createWriteStream, existsSync } from 'node:fs';
+import {
+  accessSync,
+  constants as fsConstants,
+  createWriteStream,
+  existsSync,
+  statSync,
+} from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
@@ -97,28 +103,58 @@ export function buildHostEnvironment(options: {
 }
 
 /**
- * Windows에서 확장자가 생략된 실행 파일 이름을 `PATH`의 `.exe`로 보조 해석한다 (`UL-ARCH-014`).
- * POSIX에서는 그대로 반환한다.
+ * 플랫폼별 `PATH`에서 실행 파일 경로를 해석한다 (`UL-ARCH-014`).
+ * - Windows: 확장자가 생략된 실행 파일 이름을 `PATH`의 `.exe`로 보조 해석한다.
+ * - POSIX: 경로 구분자(`/`)가 없는 bare 명령을 `PATH`에서 순차 탐색해 실행 가능한
+ *   일반 파일(심볼릭 링크 대상 포함) 경로를 반환한다. 선행 `PATH` 항목이 `EPERM`/`EACCES`/`ENOENT`로
+ *   차단돼도 건너뛰어 `posix_spawnp`의 조기 `EPERM` 실패를 방지한다. 일치 항목이 없으면
+ *   원래 `command`를 그대로 반환한다.
  */
 export function resolveCommandForPlatform(
   command: string,
   platform: NodeJS.Platform = process.platform,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  if (platform !== 'win32') return command;
-  if (path.win32.extname(command).length > 0) return command;
-  if (command.includes('\\') || command.includes('/')) {
-    const withExe = `${command}.exe`;
-    return existsSync(toFsPath(withExe, platform)) ? withExe : command;
+  if (command.length === 0) return command;
+
+  if (platform === 'win32') {
+    if (path.win32.extname(command).length > 0) return command;
+    if (command.includes('\\') || command.includes('/')) {
+      const withExe = `${command}.exe`;
+      return existsSync(toFsPath(withExe, platform)) ? withExe : command;
+    }
+
+    const rawPath = env.PATH ?? env.Path ?? '';
+    for (const dir of rawPath.split(';')) {
+      const trimmed = dir.trim().replace(/^"|"$/g, '');
+      if (trimmed.length === 0) continue;
+      const candidate = path.win32.join(trimmed, `${command}.exe`);
+      if (existsSync(toFsPath(candidate, platform))) {
+        return candidate;
+      }
+    }
+    return command;
   }
 
-  const rawPath = env.PATH ?? env.Path ?? '';
-  for (const dir of rawPath.split(';')) {
-    const trimmed = dir.trim().replace(/^"|"$/g, '');
-    if (trimmed.length === 0) continue;
-    const candidate = path.win32.join(trimmed, `${command}.exe`);
-    if (existsSync(toFsPath(candidate, platform))) {
+  // POSIX: 경로 구분자('/')가 포함된 명령은 PATH 탐색 대상이 아니므로 그대로 반환한다.
+  if (command.includes('/')) return command;
+
+  const rawPath = env.PATH ?? '';
+  if (rawPath.length === 0) return command;
+
+  for (const dir of rawPath.split(':')) {
+    if (dir.length === 0) continue;
+    const joined = path.posix.join(dir, command);
+    const candidate = joined.includes('/') ? joined : `./${joined}`;
+    const fsCandidate = toFsPath(candidate, platform);
+    try {
+      const info = statSync(fsCandidate);
+      if (!info.isFile()) continue;
+      accessSync(fsCandidate, fsConstants.X_OK);
       return candidate;
+    } catch {
+      // ENOENT / EACCES / EPERM / ENOTDIR 등 접근 불가 PATH 디렉터리는 건너뛴다.
+      continue;
     }
   }
   return command;

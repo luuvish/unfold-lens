@@ -70,6 +70,7 @@ import {
   AmbientToolchainProvider,
   MiseToolchainProvider,
   UvToolchainProvider,
+  computeLockfileHashes,
   createAnalysisToolCache,
   detectEnvironment,
   isDirectory,
@@ -742,6 +743,7 @@ function wrapRunnerWithProfile(
   configAllowedEnvKeys: readonly string[] | undefined,
   overrideTimeoutMs: number | undefined,
 ): Runner {
+  const isLocalRunner = runner.kind === 'local';
   const wrapped: Runner = {
     kind: runner.kind,
     ...(runner.name !== undefined ? { name: runner.name } : {}),
@@ -755,7 +757,7 @@ function wrapRunnerWithProfile(
       );
       const mergedEnv: Record<string, string> = {
         ...(activeProfile?.env ?? {}),
-        ...(req.toolchain?.env ?? {}),
+        ...(isLocalRunner ? (req.toolchain?.env ?? {}) : {}),
         ...(req.env ?? {}),
       };
       const effectiveTimeoutMs =
@@ -763,6 +765,18 @@ function wrapRunnerWithProfile(
       const effectiveContainerImage = req.containerImage ?? activeProfile?.image;
       const effectiveProfile = req.profile ?? activeProfile;
       const effectivePlatform = req.platform ?? activeProfile?.platform;
+      const sanitizedToolchain: ResolvedToolchain | undefined =
+        req.toolchain === undefined
+          ? undefined
+          : isLocalRunner
+            ? req.toolchain
+            : {
+                provider: req.toolchain.provider,
+                env: {},
+                toolchains: {},
+                lockfileHashes: req.toolchain.lockfileHashes,
+                ...(req.toolchain.limits !== undefined ? { limits: req.toolchain.limits } : {}),
+              };
 
       const enriched: ExecutionRequest = {
         ...req,
@@ -774,6 +788,7 @@ function wrapRunnerWithProfile(
           : {}),
         ...(effectiveProfile !== undefined ? { profile: effectiveProfile } : {}),
         ...(effectivePlatform !== undefined ? { platform: effectivePlatform } : {}),
+        ...(sanitizedToolchain !== undefined ? { toolchain: sanitizedToolchain } : {}),
       };
       return runner.execute(enriched);
     },
@@ -861,16 +876,41 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
   }
 
   // 도구체인 해결 (4단계 우선순위)
-  const toolchainResolution = await runtime.toolchainManager.resolve({
-    targetRoot,
-    commit,
-    platform: targetPlatform,
-    envConfig: runtime.envConfig,
-    ...(profileSelection.name !== undefined ? { profileName: profileSelection.name } : {}),
-    ...(activeProfile !== undefined ? { profile: activeProfile } : {}),
-    runner: runnerKind,
-  });
-  const resolvedToolchain: ResolvedToolchain = toolchainResolution.resolved;
+  // container/remote Runner 사용 시에는 호스트 바이너리 버전·호스트 절대 경로 환경 변수·commandPrefix가
+  // 컨테이너/원격 실행 및 `run` 레코드에 누수되지 않도록 호스트 측 도구체인 프로빙을 건너뛰고
+  // 저장소 고유 lockfile SHA-256 해시만 계산한다 (`UL-TOOL-005`).
+  let resolvedToolchain: ResolvedToolchain;
+  let toolsCacheDir: string;
+
+  if (runnerKind === 'local') {
+    const toolchainResolution = await runtime.toolchainManager.resolve({
+      targetRoot,
+      commit,
+      platform: targetPlatform,
+      envConfig: runtime.envConfig,
+      ...(profileSelection.name !== undefined ? { profileName: profileSelection.name } : {}),
+      ...(activeProfile !== undefined ? { profile: activeProfile } : {}),
+      runner: runnerKind,
+    });
+    resolvedToolchain = toolchainResolution.resolved;
+    toolsCacheDir = toolchainResolution.toolsCacheDir;
+  } else {
+    const lockfileHashes = await computeLockfileHashes(targetRoot);
+    const providerName =
+      activeProfile?.toolchainProvider && activeProfile.toolchainProvider !== 'auto'
+        ? activeProfile.toolchainProvider
+        : runnerKind;
+    resolvedToolchain = {
+      provider: providerName,
+      env: {},
+      toolchains: {},
+      lockfileHashes,
+      limits: [
+        `Skipped host-side toolchain probing for ${runnerKind} runner (target '${targetPlatform}'); host tool versions, env paths, and command prefixes are not attached to ${runnerKind} execution.`,
+      ],
+    };
+    toolsCacheDir = getDefaultToolsCacheDir();
+  }
 
   const savedRecordsMap = new Map<string, AnyRecord>();
   const adaptersUsed = new Set<string>();
@@ -893,7 +933,7 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
       const staticContext = createStoreAdapterContext(store, commit, {
         platform: targetPlatform,
         toolchain: resolvedToolchain,
-        toolsCacheDir: toolchainResolution.toolsCacheDir,
+        toolsCacheDir,
       });
 
       const staticAdaptersToRun: StaticAdapter[] = [];
@@ -1014,7 +1054,7 @@ export async function runCollect(opts: CollectOptions): Promise<CollectResult> {
       platform: targetPlatform,
       runner: profiledRunner,
       toolchain: resolvedToolchain,
-      toolsCacheDir: toolchainResolution.toolsCacheDir,
+      toolsCacheDir,
     });
 
     // 사용 가능한 DynamicAdapter 탐색

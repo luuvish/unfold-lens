@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
@@ -42,6 +43,13 @@ export interface ContainerExceptionMount {
   readonly strategy?: 'tmpfs' | 'volume';
   /** `tmpfs` 마운트 옵션 (기본값 `'rw,nosuid,nodev'`). */
   readonly tmpfsOptions?: string;
+  /**
+   * 호스트 대상 루트에 마운트 지점 디렉터리가 없거나 디렉터리가 아닐 때의 동작.
+   * - `'skip'` (기본값): 호스트 저장소에 디렉터리를 생성하지 않고(`UL-ENV-001`) 해당 오버레이 마운트를
+   *   생략한 뒤 `limits`와 `skippedExceptionMounts`에 기록한다 (`runc`의 `:ro /workspace` `mkdirat` exit 125 방지).
+   * - `'error'`: 호스트를 수정하지 않고 즉시 `EnvironmentError`를 던진다.
+   */
+  readonly onMissingMountpoint?: 'skip' | 'error';
 }
 
 export interface BuildContainerRunArgsOptions {
@@ -89,6 +97,7 @@ export interface BuiltContainerRunArgs {
   readonly emulated: boolean;
   readonly emulator?: string;
   readonly userMapping?: string;
+  readonly skippedExceptionMounts: readonly string[];
   readonly limits: readonly string[];
 }
 
@@ -108,6 +117,11 @@ export interface ContainerRunnerOptions {
   readonly workspaceMount?: string;
   readonly exceptionMounts?: readonly ContainerExceptionMount[];
   readonly user?: string | false;
+  /**
+   * 컨테이너 내부 도구체인 버전 맵을 명시적으로 지정할 때 사용한다.
+   * 미지정 시 호스트에서 조회된 `req.toolchain.toolchains`는 컨테이너 `at.environment`에 기록하지 않는다.
+   */
+  readonly containerToolchains?: Readonly<Record<string, string>>;
   readonly defaultTimeoutMs?: number;
   readonly killGraceMs?: number;
   readonly maxOutputBytesWarn?: number;
@@ -117,6 +131,26 @@ export interface ContainerRunnerOptions {
   readonly hostGid?: number;
   readonly probeExecutor?: ContainerProbeExecutor;
   readonly spawnExecutor?: ContainerSpawnExecutor;
+}
+
+function inspectHostExceptionMountDir(
+  resolvedTarget: string,
+  safeRel: string,
+): 'directory' | 'missing' | 'not-directory' {
+  const hostMountPath = path.join(resolvedTarget, ...safeRel.split('/'));
+  try {
+    const info = lstatSync(toFsPath(hostMountPath));
+    return info.isDirectory() ? 'directory' : 'not-directory';
+  } catch (err) {
+    const code =
+      err !== null && typeof err === 'object' && 'code' in err
+        ? (err as { code?: unknown }).code
+        : undefined;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return 'missing';
+    }
+    return 'not-directory';
+  }
 }
 
 function getEmulatorNameForArch(targetArch: string): string {
@@ -247,12 +281,43 @@ export function buildContainerRunArgs(
   args.push('-v', `${resolvedTarget}:${workspaceMount}:ro`);
   args.push('-v', `${resolvedLens}:${lensMount}:rw`);
 
-  // 예외 디렉터리(node_modules/, .lake/ 등) 격리 오버레이/tmpfs 마운트
+  // 예외 디렉터리(node_modules/, .lake/ 등) 격리 오버레이/tmpfs 마운트.
+  // `:ro /workspace` 아래에 호스트 마운트 지점 디렉터리가 없으면 runc가 `mkdirat ...: read-only file system`
+  // (exit 125)으로 실패하며, Unfold Lens는 대상 저장소에 디렉터리를 생성하지 않는다 (`UL-ENV-001`).
+  const skippedExceptionMounts: string[] = [];
   for (let i = 0; i < (options.exceptionMounts?.length ?? 0); i++) {
     const entry = options.exceptionMounts![i];
     const safeRel = assertSafeRelativePosixPath(entry.path, `exceptionMounts[${i}].path`);
     const targetPath = `${workspaceMount}/${safeRel}`;
     const strategy = entry.strategy ?? 'tmpfs';
+    const mountState = inspectHostExceptionMountDir(resolvedTarget, safeRel);
+
+    if (mountState !== 'directory') {
+      const reason =
+        mountState === 'missing'
+          ? `Host exception mountpoint '${safeRel}' does not exist under '${resolvedTarget}'; runc cannot create mountpoints inside read-only ${workspaceMount} and Unfold Lens never creates directories in the target repository.`
+          : `Host exception mountpoint '${safeRel}' under '${resolvedTarget}' is not a directory; cannot mount a ${strategy} directory overlay under read-only ${workspaceMount}.`;
+
+      if (entry.onMissingMountpoint === 'error') {
+        throw new EnvironmentError(reason, {
+          details: {
+            kind: 'container',
+            exceptionMount: safeRel,
+            strategy,
+            mountState,
+          },
+        });
+      }
+
+      skippedExceptionMounts.push(safeRel);
+      limits.push(
+        mountState === 'missing'
+          ? `Skipped container ${strategy} exception mount for '${safeRel}' because '${safeRel}' does not exist as a directory under read-only ${workspaceMount} on the host (runc cannot create mountpoints inside a :ro bind mount, and Unfold Lens never creates directories in the target repository).`
+          : `Skipped container ${strategy} exception mount for '${safeRel}' because host path '${safeRel}' is not a directory (cannot mount a directory overlay over a non-directory under read-only ${workspaceMount}).`,
+      );
+      continue;
+    }
+
     if (strategy === 'tmpfs') {
       const opts = entry.tmpfsOptions?.trim() || 'rw,nosuid,nodev';
       args.push('--tmpfs', `${targetPath}:${opts}`);
@@ -287,6 +352,7 @@ export function buildContainerRunArgs(
     emulated,
     ...(emulator !== undefined ? { emulator } : {}),
     ...(userMapping !== undefined ? { userMapping } : {}),
+    skippedExceptionMounts,
     limits,
   };
 }
@@ -364,6 +430,7 @@ export class ContainerRunner implements Runner {
   private readonly workspaceMount: string;
   private readonly exceptionMounts: readonly ContainerExceptionMount[];
   private readonly user?: string | false;
+  private readonly containerToolchains?: Readonly<Record<string, string>>;
   private readonly defaultTimeoutMs: number;
   private readonly killGraceMs: number;
   private readonly maxOutputBytesWarn: number;
@@ -381,6 +448,7 @@ export class ContainerRunner implements Runner {
     this.workspaceMount = options.workspaceMount ?? '/workspace';
     this.exceptionMounts = options.exceptionMounts ?? [];
     this.user = options.user;
+    this.containerToolchains = options.containerToolchains;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
     this.maxOutputBytesWarn = options.maxOutputBytesWarn ?? DEFAULT_MAX_OUTPUT_BYTES_WARN;
@@ -499,7 +567,28 @@ export class ContainerRunner implements Runner {
       }
     }
 
-    const prepared = prepareExecutionInput(req, {});
+    // 호스트에서 해결된 `req.toolchain`의 commandPrefix/env/toolchains는 컨테이너 내부 바이너리·경로가
+    // 아니므로 컨테이너 실행 및 `at.environment`에 누수시키지 않고 저장소 고유 lockfileHashes와 limits만 보존한다.
+    const droppedHostToolchainParts: string[] = [];
+    if (req.toolchain?.commandPrefix && req.toolchain.commandPrefix.length > 0) {
+      droppedHostToolchainParts.push('commandPrefix');
+    }
+    if (req.toolchain?.env && Object.keys(req.toolchain.env).length > 0) {
+      droppedHostToolchainParts.push('env');
+    }
+    if (req.toolchain?.toolchains && Object.keys(req.toolchain.toolchains).length > 0) {
+      droppedHostToolchainParts.push('toolchains');
+    }
+
+    const prepared = prepareExecutionInput(
+      {
+        command: req.command,
+        ...(req.env !== undefined ? { env: req.env } : {}),
+        ...(req.allowedEnvKeys !== undefined ? { allowedEnvKeys: req.allowedEnvKeys } : {}),
+        ...(req.profile !== undefined ? { profile: req.profile } : {}),
+      },
+      {},
+    );
     const digestInfo = await resolveContainerImageDigest(engine, image, this.probeExecutor);
 
     containerCounter += 1;
@@ -548,9 +637,11 @@ export class ContainerRunner implements Runner {
       },
     });
 
-    const hasToolchains =
-      req.toolchain?.toolchains !== undefined &&
-      Object.keys(req.toolchain.toolchains).length > 0;
+    const explicitContainerToolchains =
+      this.containerToolchains !== undefined &&
+      Object.keys(this.containerToolchains).length > 0
+        ? { ...this.containerToolchains }
+        : undefined;
     const hasLockfiles =
       req.toolchain?.lockfileHashes !== undefined &&
       Object.keys(req.toolchain.lockfileHashes).length > 0;
@@ -562,12 +653,22 @@ export class ContainerRunner implements Runner {
       emulated: built.emulated,
       ...(built.emulator !== undefined ? { emulator: built.emulator } : {}),
       containerImage: digestInfo.containerImage,
-      ...(hasToolchains ? { toolchains: { ...req.toolchain!.toolchains } } : {}),
+      ...(explicitContainerToolchains !== undefined
+        ? { toolchains: explicitContainerToolchains }
+        : {}),
       ...(hasLockfiles ? { lockfileHashes: { ...req.toolchain!.lockfileHashes } } : {}),
     };
 
+    const hostToolchainOmissionLimit =
+      droppedHostToolchainParts.length > 0
+        ? [
+            `Omitted host-side toolchain ${droppedHostToolchainParts.join(', ')} from container execution to prevent leaking host binary versions or paths into '${digestInfo.containerImage}'.`,
+          ]
+        : undefined;
+
     const limits = dedupeLimits([
       req.toolchain?.limits,
+      hostToolchainOmissionLimit,
       prepared.envWarnings,
       built.limits,
       digestInfo.limit !== undefined ? [digestInfo.limit] : undefined,

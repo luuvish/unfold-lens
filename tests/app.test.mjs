@@ -22,6 +22,7 @@ import {
   recordId,
 } from '@unfold-lens/core';
 import { openLensStore, readExternalJsonFile } from '@unfold-lens/store';
+import { ContainerRunner } from '@unfold-lens/runners';
 import {
   buildViewModel,
   renderStaticHtml,
@@ -836,4 +837,185 @@ test('회귀(#49-3): --level L1에 비정적 어댑터(dynamic/proof)를 지정�
     () => runCollect({ targetRoot: dir, level: 'L1', adapter: 'lean-proof' }),
     err => err instanceof SchemaError && /L3 or L4/.test(err.message),
   );
+});
+
+test('회귀(#62-3): container 프로필 collect는 호스트 toolchains·commandPrefix·호스트 경로 env를 run 레코드에 누수시키지 않으며 lockfileHashes와 local 동작은 유지한다', async t => {
+  const pinnedAlpine = `docker.io/library/alpine@sha256:${'e'.repeat(64)}`;
+  const pinnedPython = `docker.io/library/python@sha256:${'f'.repeat(64)}`;
+
+  const makeMockContainerRunner = (pinnedDigest, stdoutContent) => {
+    const capturedCommands = [];
+    const runner = new ContainerRunner({
+      engine: 'docker',
+      hostPlatform: 'darwin',
+      hostArch: 'arm64',
+      probeExecutor: async (_cmd, cmdArgs) => {
+        if (cmdArgs[0] === '--version') {
+          return { ok: true, exitCode: 0, stdout: 'Docker version 29.10.2\n', stderr: '', notFound: false };
+        }
+        if (cmdArgs[0] === 'info') {
+          return { ok: true, exitCode: 0, stdout: '29.5.2\n', stderr: '', notFound: false };
+        }
+        if (cmdArgs[0] === 'image' && cmdArgs[1] === 'inspect') {
+          return { ok: true, exitCode: 0, stdout: `${pinnedDigest}\n`, stderr: '', notFound: false };
+        }
+        return { ok: true, exitCode: 0, stdout: '', stderr: '', notFound: false };
+      },
+      spawnExecutor: async spawnOpts => {
+        capturedCommands.push(spawnOpts.command);
+        mkdirSync(dirname(spawnOpts.stdoutPath), { recursive: true });
+        writeFileSync(spawnOpts.stdoutPath, stdoutContent, 'utf8');
+        writeFileSync(spawnOpts.stderrPath, '', 'utf8');
+        const now = new Date().toISOString();
+        return {
+          exitCode: 0,
+          signal: null,
+          timedOut: false,
+          startedAt: now,
+          finishedAt: now,
+          stdoutBytes: Buffer.byteLength(stdoutContent),
+          stderrBytes: 0,
+          limits: [],
+        };
+      },
+    });
+    return { runner, capturedCommands };
+  };
+
+  // (a) 범용 저장소(alpine:3.22 container 프로필): 호스트 ambient toolchains(node/cargo/rustc/python3) 미누수, lockfileHashes 유지
+  const { dir: genericDir, commit: genericCommit } = createTempGitRepo(t, {
+    'README.md': '# Alpine Container Target\n',
+    'go.sum': 'example.com/mod v1.0.0 h1:deadbeef=\n',
+  });
+  await runInit({ targetRoot: genericDir });
+  const genericStore = openLensStore(genericDir);
+  await genericStore.saveEnvConfig({
+    schemaVersion: SCHEMA_VERSIONS.ENV_CONFIG,
+    allowedEnvKeys: ['CONTAINER_ONLY_FLAG'],
+    profiles: {
+      'docker-arm64': {
+        runner: 'container',
+        platform: 'linux-arm64',
+        image: 'alpine:3.22',
+        env: { CONTAINER_ONLY_FLAG: 'yes' },
+      },
+    },
+  });
+  await genericStore.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'alpine-check',
+    label: 'Alpine container check',
+    command: ['sh', '-c', 'echo alpine-ok'],
+  });
+
+  const alpineMock = makeMockContainerRunner(pinnedAlpine, 'alpine-ok\n');
+  const genericRes = await runCollect({
+    targetRoot: genericDir,
+    level: 'L4',
+    profile: 'docker-arm64',
+    scenario: 'alpine-check',
+    runnerOverrides: { container: alpineMock.runner },
+  });
+
+  assert.equal(genericRes.runner, 'container');
+  assert.deepEqual(genericRes.toolchain.toolchains, {});
+  assert.match(genericRes.toolchain.lockfileHashes['go.sum'] ?? '', /^sha256:[0-9a-f]{64}$/);
+  assert.equal(alpineMock.capturedCommands.length, 1);
+  assert.ok(alpineMock.capturedCommands[0].includes('CONTAINER_ONLY_FLAG=yes'));
+  assert.deepEqual(alpineMock.capturedCommands[0].slice(-3), ['sh', '-c', 'echo alpine-ok']);
+
+  const genericRecords = await genericStore.loadCommitRecords(genericCommit);
+  const genericRunRec = genericRecords.records.find(r => r.kind === 'run');
+  assert.ok(genericRunRec);
+  assert.equal(genericRunRec.at.environment.runner, 'container');
+  assert.equal(genericRunRec.at.environment.os, 'linux');
+  assert.equal(genericRunRec.at.environment.arch, 'arm64');
+  assert.equal(genericRunRec.at.environment.containerImage, pinnedAlpine);
+  assert.equal(genericRunRec.at.environment.toolchains, undefined);
+  assert.match(genericRunRec.at.environment.lockfileHashes?.['go.sum'] ?? '', /^sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(genericRunRec.at.command, ['sh', '-c', 'echo alpine-ok']);
+  assert.equal(genericRunRec.at.version, 'unknown');
+  assert.ok(genericRunRec.limits.some(item => /Skipped host-side toolchain probing for container runner/i.test(item)));
+
+  // (b) Python + uv.lock + mise.toml 저장소(container + toolchainProvider: 'uv' 프로필):
+  //     호스트 uv/mise 프로빙·commandPrefix·호스트 절대 경로 env(UV_CACHE_DIR/UV_PROJECT_ENVIRONMENT/MISE_DATA_DIR) 미누수
+  const { dir: pyDir, commit: pyCommit } = createTempGitRepo(t, {
+    'README.md': '# Python Container Target\n',
+    'pyproject.toml': '[project]\nname = "demo-py"\nversion = "0.1.0"\n',
+    'uv.lock': 'version = 1\n',
+    'mise.toml': '[tools]\npython = "3.12"\n',
+    'src/calc.py': 'def add(a, b):\n    return a + b\n',
+    'tests/test_calc.py': 'import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n',
+  });
+  await runInit({ targetRoot: pyDir });
+  const pyStore = openLensStore(pyDir);
+  await pyStore.saveEnvConfig({
+    schemaVersion: SCHEMA_VERSIONS.ENV_CONFIG,
+    allowedEnvKeys: ['UV_FROZEN'],
+    profiles: {
+      'py-container': {
+        runner: 'container',
+        platform: 'linux-arm64',
+        image: 'python:3.12-slim',
+        toolchainProvider: 'uv',
+        env: { UV_FROZEN: '1' },
+      },
+    },
+  });
+  await pyStore.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'py-unit',
+    label: 'Python container unittest',
+    command: ['python3', '-m', 'unittest', '-v'],
+  });
+
+  const pyMock = makeMockContainerRunner(pinnedPython, 'test_ok (tests.test_calc.T) ... ok\n\nRan 1 test in 0.001s\n\nOK\n');
+  const pyRes = await runCollect({
+    targetRoot: pyDir,
+    level: 'L4',
+    profile: 'py-container',
+    scenario: 'py-unit',
+    runnerOverrides: { container: pyMock.runner },
+  });
+
+  assert.equal(pyRes.runner, 'container');
+  assert.deepEqual(pyRes.toolchain.toolchains, {});
+  assert.match(pyRes.toolchain.lockfileHashes['uv.lock'] ?? '', /^sha256:[0-9a-f]{64}$/);
+  assert.ok(pyMock.capturedCommands.length >= 1);
+  for (const dockerCmd of pyMock.capturedCommands) {
+    assert.ok(dockerCmd.includes('UV_FROZEN=1'));
+    assert.equal(dockerCmd.some(arg => arg.startsWith('UV_CACHE_DIR=')), false);
+    assert.equal(dockerCmd.some(arg => arg.startsWith('UV_PROJECT_ENVIRONMENT=')), false);
+    assert.equal(dockerCmd.some(arg => arg.startsWith('MISE_DATA_DIR=')), false);
+    assert.equal(dockerCmd.some(arg => arg.startsWith('PYTEST_ADDOPTS=')), false);
+    assert.deepEqual(dockerCmd.slice(-4), ['python3', '-m', 'unittest', '-v']);
+  }
+
+  const pyRecords = await pyStore.loadCommitRecords(pyCommit);
+  const pyRunRec = pyRecords.records.find(r => r.kind === 'run');
+  assert.ok(pyRunRec);
+  assert.equal(pyRunRec.at.environment.runner, 'container');
+  assert.equal(pyRunRec.at.environment.toolchains, undefined);
+  assert.match(pyRunRec.at.environment.lockfileHashes?.['uv.lock'] ?? '', /^sha256:[0-9a-f]{64}$/);
+  assert.equal(pyRunRec.at.version, 'unknown');
+
+  // (c) 대조군: local Runner는 기존처럼 호스트 toolchains(node 등)를 정상 프로빙해 run 레코드에 기록한다
+  const { dir: localDir, commit: localCommit } = createTempGitRepo(t, {
+    'README.md': '# Local Target\n',
+  });
+  await runInit({ targetRoot: localDir });
+  const localStore = openLensStore(localDir);
+  await localStore.saveScenario({
+    schemaVersion: SCHEMA_VERSIONS.SCENARIO,
+    id: 'local-echo',
+    label: 'Local echo',
+    command: [process.execPath, '-e', 'console.log("local-ok")'],
+  });
+  const localRes = await runCollect({ targetRoot: localDir, level: 'L4', scenario: 'local-echo' });
+  assert.equal(localRes.runner, 'local');
+  assert.ok(typeof localRes.toolchain.toolchains.node === 'string' && localRes.toolchain.toolchains.node.length > 0);
+  const localRunRec = (await localStore.loadCommitRecords(localCommit)).records.find(r => r.kind === 'run');
+  assert.ok(localRunRec);
+  assert.equal(localRunRec.at.environment.runner, 'local');
+  assert.equal(localRunRec.at.environment.toolchains?.node, localRes.toolchain.toolchains.node);
 });

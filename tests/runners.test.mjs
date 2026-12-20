@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  accessSync,
+  chmodSync,
+  constants as fsConstants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -33,9 +36,12 @@ import {
   RemoteRunner,
   buildContainerRunArgs,
   encodeJsonRpcFrame,
+  execSmallCapture,
   executeWithIntegrity,
   loadPlugins,
+  resolveCommandForPlatform,
   resolveContainerImageDigest,
+  spawnStreamingProcess,
 } from '@unfold-lens/runners';
 
 function runGit(cwd, ...args) {
@@ -604,11 +610,14 @@ test('ImportRunner: 정상 번들 반입, dryRun 무부작용 검증, 위변조 
 
 test('ContainerRunner: buildContainerRunArgs(:ro/:rw, --network none, --platform 에뮬레이션, Linux --user, 예외 마운트) 및 digest/probe 검증 (UL-RUN-003, UL-RUN-006, UL-SAFE-004)', async t => {
   const { dir, commit } = createTempGitRepo(t);
+  const existingMountDir = createTempDir(t, 'unfold-lens-existing-mounts-');
+  mkdirSync(join(existingMountDir, 'node_modules'), { recursive: true });
+  mkdirSync(join(existingMountDir, '.lake'), { recursive: true });
 
-  // (1) Linux 호스트, 크로스 아키텍처(arm64 호스트 → linux/amd64 컨테이너), run 기본 --network none, 예외 마운트
+  // (1) Linux 호스트, 크로스 아키텍처(arm64 호스트 → linux/amd64 컨테이너), run 기본 --network none, 기존 예외 마운트
   const builtEmulated = buildContainerRunArgs({
     engine: 'docker',
-    targetRoot: dir,
+    targetRoot: existingMountDir,
     image: 'docker.io/library/rust:1.85',
     command: ['cargo', 'test'],
     phase: 'run',
@@ -629,14 +638,15 @@ test('ContainerRunner: buildContainerRunArgs(:ro/:rw, --network none, --platform
   assert.equal(builtEmulated.emulated, true);
   assert.equal(builtEmulated.emulator, 'qemu-x86_64');
   assert.equal(builtEmulated.userMapping, '1001:1002');
+  assert.deepEqual(builtEmulated.skippedExceptionMounts, []);
   assert.ok(builtEmulated.limits.some(item => /qemu-x86_64/i.test(item)));
 
   const args = builtEmulated.args;
   assert.ok(args.includes('--network') && args[args.indexOf('--network') + 1] === 'none');
   assert.ok(args.includes('--platform') && args[args.indexOf('--platform') + 1] === 'linux/amd64');
   assert.ok(args.includes('--user') && args[args.indexOf('--user') + 1] === '1001:1002');
-  assert.ok(args.includes(`${dir}:/workspace:ro`));
-  assert.ok(args.includes(`${join(dir, '.unfold-lens')}:/workspace/.unfold-lens:rw`));
+  assert.ok(args.includes(`${existingMountDir}:/workspace:ro`));
+  assert.ok(args.includes(`${join(existingMountDir, '.unfold-lens')}:/workspace/.unfold-lens:rw`));
   assert.ok(args.includes('--tmpfs') && args[args.indexOf('--tmpfs') + 1] === '/workspace/node_modules:rw,nosuid,nodev');
   assert.ok(args.includes('--mount') && args[args.indexOf('--mount') + 1] === 'type=volume,target=/workspace/.lake');
   assert.ok(args.includes('-w') && args[args.indexOf('-w') + 1] === '/workspace');
@@ -1241,4 +1251,377 @@ test('RemoteRunner: 2차 스텁은 probe()에서 M6 예정 미가용을 반환�
       }),
     err => err instanceof ToolUnavailableError && err.exitCode === 5,
   );
+});
+
+// ---------------------------------------------------------------------------
+// 10. 회귀(#59/#62-1): POSIX PATH 선행 EPERM/EACCES 디렉터리 건너뛰기
+// ---------------------------------------------------------------------------
+
+test('회귀(#59/#62-1): POSIX PATH 선행 디렉터리가 chmod 0o000이어도 후속 실행 가능 바이너리/심볼릭 링크를 해석해 spawn·execSmallCapture·openChannel이 성공한다', async t => {
+  // Windows 해석 기본 동작 유지 확인
+  assert.equal(resolveCommandForPlatform('tool.exe', 'win32', { PATH: '' }), 'tool.exe');
+  assert.equal(resolveCommandForPlatform('missing-win-cmd', 'win32', { PATH: '' }), 'missing-win-cmd');
+
+  if (process.platform === 'win32') {
+    t.skip('chmod 0o000 POSIX PATH EACCES/EPERM regression test is POSIX-only');
+    return;
+  }
+
+  const sandbox = createTempDir(t, 'unfold-lens-path-eperm-');
+  const restrictedDir = join(sandbox, 'restricted-shims');
+  const nonExecDir = join(sandbox, 'non-exec-bin');
+  const realBinDir = join(sandbox, 'real-bin');
+  mkdirSync(restrictedDir, { recursive: true });
+  mkdirSync(nonExecDir, { recursive: true });
+  mkdirSync(realBinDir, { recursive: true });
+
+  // restrictedDir 내부에 동일 이름 파일 배치 후 디렉터리를 0o000으로 잠근다.
+  writeFileSync(join(restrictedDir, 'ul-node-shim'), '#!/bin/sh\necho should-not-run\n', 'utf8');
+  chmodSync(join(restrictedDir, 'ul-node-shim'), 0o755);
+
+  // nonExecDir에는 비실행 파일(0o644)과 동명 디렉터리를 두어 X_OK/isFile 필터를 검증한다.
+  writeFileSync(join(nonExecDir, 'ul-node-shim'), '#!/bin/sh\necho not-exec\n', 'utf8');
+  chmodSync(join(nonExecDir, 'ul-node-shim'), 0o644);
+  mkdirSync(join(nonExecDir, 'ul-dir-collision'), { recursive: true });
+
+  // realBinDir에는 실제 실행 가능한 심볼릭 링크(node)와 일반 실행 스크립트를 둔다.
+  const shimPath = join(realBinDir, 'ul-node-shim');
+  symlinkSync(process.execPath, shimPath);
+  const scriptPath = join(realBinDir, 'ul-dir-collision');
+  writeFileSync(scriptPath, '#!/bin/sh\nprintf "script-ok"\n', 'utf8');
+  chmodSync(scriptPath, 0o755);
+
+  t.after(() => {
+    try {
+      chmodSync(restrictedDir, 0o755);
+    } catch {
+      // 이미 복구되었거나 삭제됨
+    }
+  });
+
+  chmodSync(restrictedDir, 0o000);
+  try {
+    // root 사용자 등 chmod 0o000이 접근을 차단하지 않는 환경에서는 안전하게 건너뛴다.
+    let accessRestricted = false;
+    try {
+      accessSync(join(restrictedDir, 'ul-node-shim'), fsConstants.X_OK);
+    } catch {
+      accessRestricted = true;
+    }
+    if (!accessRestricted) {
+      t.skip('chmod 0o000 does not restrict directory access for current user (e.g. root)');
+      return;
+    }
+
+    const testPath = [restrictedDir, nonExecDir, realBinDir, process.env.PATH ?? '']
+      .filter(Boolean)
+      .join(':');
+    const testEnv = { ...process.env, PATH: testPath };
+
+    // (1) resolveCommandForPlatform이 0o000 디렉터리·비실행 파일·동명 디렉터리를 건너뛰고 실제 바이너리를 반환한다.
+    assert.equal(resolveCommandForPlatform('ul-node-shim', process.platform, testEnv), shimPath);
+    assert.equal(resolveCommandForPlatform('ul-dir-collision', process.platform, testEnv), scriptPath);
+    assert.equal(
+      resolveCommandForPlatform('__unfold_lens_missing_cmd__', process.platform, testEnv),
+      '__unfold_lens_missing_cmd__',
+    );
+    // 경로 구분자('/') 포함 명령은 그대로 유지
+    assert.equal(resolveCommandForPlatform(shimPath, process.platform, testEnv), shimPath);
+
+    // (2) execSmallCapture가 제한된 PATH에서도 bare 명령으로 성공하고 미설치 명령은 notFound: true를 반환한다.
+    const smallOk = await execSmallCapture('ul-node-shim', ['-e', 'process.stdout.write("small-ok")'], {
+      env: testEnv,
+    });
+    assert.equal(smallOk.ok, true, smallOk.stderr);
+    assert.equal(smallOk.stdout, 'small-ok');
+
+    const smallMissing = await execSmallCapture('__unfold_lens_missing_cmd__', [], { env: testEnv });
+    assert.equal(smallMissing.ok, false);
+    assert.equal(smallMissing.notFound, true);
+
+    // (3) spawnStreamingProcess가 제한된 PATH에서도 bare 명령으로 성공한다.
+    const stdoutPath = join(sandbox, 'out', 'stdout');
+    const stderrPath = join(sandbox, 'out', 'stderr');
+    const streamRes = await spawnStreamingProcess({
+      command: ['ul-node-shim', '-e', 'process.stdout.write("stream-ok\\n")'],
+      cwd: sandbox,
+      env: testEnv,
+      stdoutPath,
+      stderrPath,
+    });
+    assert.equal(streamRes.exitCode, 0);
+    assert.equal(readFileSync(stdoutPath, 'utf8'), 'stream-ok\n');
+
+    // (4) LocalRunner.openChannel(spawnChannelProcess)도 제한된 PATH에서 bare 명령으로 성공한다.
+    const { dir, commit } = createTempGitRepo(t);
+    const echoDap = join(sandbox, 'echo-dap.mjs');
+    writeFileSync(
+      echoDap,
+      `let buf = Buffer.alloc(0);
+      const sep = Buffer.from('\\r\\n\\r\\n', 'ascii');
+      process.stdin.on('data', chunk => {
+        buf = Buffer.concat([buf, chunk]);
+        const idx = buf.indexOf(sep);
+        if (idx === -1) return;
+        const m = /Content-Length:\\s*(\\d+)/i.exec(buf.subarray(0, idx).toString('ascii'));
+        if (!m) return;
+        const len = Number.parseInt(m[1], 10);
+        if (buf.byteLength < idx + 4 + len) return;
+        const msg = JSON.parse(buf.subarray(idx + 4, idx + 4 + len).toString('utf8'));
+        const body = Buffer.from(JSON.stringify({ seq: 1, type: 'response', request_seq: msg.seq, success: true, command: msg.command }), 'utf8');
+        process.stdout.write(Buffer.concat([Buffer.from('Content-Length: ' + body.byteLength + '\\r\\n\\r\\n', 'ascii'), body]));
+      });\n`,
+      'utf8',
+    );
+    const runner = new LocalRunner({ baseEnv: testEnv });
+    const channel = await runner.openChannel({
+      protocol: 'dap',
+      targetRoot: dir,
+      commit,
+      command: ['ul-node-shim', echoDap],
+    });
+    try {
+      const reply = await new Promise((resolvePromise, rejectPromise) => {
+        const timer = setTimeout(() => rejectPromise(new Error('Timed out waiting for DAP reply')), 5000);
+        channel.onMessage(msg => {
+          clearTimeout(timer);
+          resolvePromise(msg);
+        });
+        void channel.send({ seq: 7, type: 'request', command: 'ping' }).catch(rejectPromise);
+      });
+      assert.equal(reply.command, 'ping');
+      assert.equal(reply.success, true);
+    } finally {
+      await channel.close();
+    }
+  } finally {
+    chmodSync(restrictedDir, 0o755);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 11. 회귀(#62-2): ContainerRunner exceptionMounts 부재/비디렉터리 안전 처리 (UL-ENV-001)
+// ---------------------------------------------------------------------------
+
+test('회귀(#62-2): ContainerRunner exceptionMounts는 호스트 존재 디렉터리만 마운트하고 부재/비디렉터리 경로는 대상 비수정 원칙을 지켜 생략·limits 기록한다 (UL-ENV-001, UL-RUN-003)', async t => {
+  const { dir, commit } = createTempGitRepo(t, {
+    'src/app.ts': 'export const ok = true;\n',
+    'preexisting_cache/.keep': '',
+  });
+
+  // (1) 기존 디렉터리 1개 + 부재 디렉터리 2개(tmpfs, volume) + 일반 파일 1개
+  const built = buildContainerRunArgs({
+    engine: 'docker',
+    targetRoot: dir,
+    image: 'alpine:3.22',
+    command: ['sh', '-c', 'echo ok'],
+    hostPlatform: 'darwin',
+    hostArch: 'arm64',
+    exceptionMounts: [
+      { path: 'preexisting_cache', strategy: 'tmpfs' },
+      { path: 'node_modules', strategy: 'tmpfs' },
+      { path: '.lake', strategy: 'volume' },
+      { path: 'src/app.ts', strategy: 'tmpfs' },
+    ],
+  });
+
+  // 존재하는 호스트 디렉터리만 마운트된다
+  assert.ok(
+    built.args.includes('--tmpfs') &&
+      built.args[built.args.indexOf('--tmpfs') + 1] === '/workspace/preexisting_cache:rw,nosuid,nodev',
+  );
+  // 부재·비디렉터리 항목은 Docker 인자에 포함되지 않는다 (runc exit 125 방지)
+  assert.equal(built.args.some(arg => arg.includes('/workspace/node_modules')), false);
+  assert.equal(built.args.some(arg => arg.includes('/workspace/.lake')), false);
+  assert.equal(built.args.some(arg => arg.includes('/workspace/src/app.ts')), false);
+  // 대상 저장소에 디렉터리를 절대 생성하지 않는다 (UL-ENV-001)
+  assert.equal(existsSync(join(dir, 'node_modules')), false);
+  assert.equal(existsSync(join(dir, '.lake')), false);
+
+  assert.deepEqual(built.skippedExceptionMounts, ['node_modules', '.lake', 'src/app.ts']);
+  assert.ok(built.limits.some(item => /Mounted exception directory 'preexisting_cache'/i.test(item)));
+  assert.ok(built.limits.some(item => /Skipped container tmpfs exception mount for 'node_modules'/i.test(item)));
+  assert.ok(built.limits.some(item => /Skipped container volume exception mount for '\.lake'/i.test(item)));
+  assert.ok(built.limits.some(item => /Skipped container tmpfs exception mount for 'src\/app\.ts'.*not a directory/i.test(item)));
+
+  // (2) 명시적 onMissingMountpoint: 'error' 옵션은 호스트를 수정하지 않고 EnvironmentError(종료 코드 5)를 던진다
+  assert.throws(
+    () =>
+      buildContainerRunArgs({
+        engine: 'docker',
+        targetRoot: dir,
+        image: 'alpine:3.22',
+        command: ['true'],
+        exceptionMounts: [{ path: 'node_modules', strategy: 'tmpfs', onMissingMountpoint: 'error' }],
+      }),
+    err => err instanceof EnvironmentError && err.exitCode === 5 && /node_modules/.test(err.message),
+  );
+  assert.equal(existsSync(join(dir, 'node_modules')), false);
+
+  // (3) executeWithIntegrity + ContainerRunner 통합: 생략된 exceptionMount가 run.limits에 기록되고 작업 트리는 깨끗하다
+  const store = openLensStore(dir);
+  await store.init();
+  const pinnedDigest = `docker.io/library/alpine@sha256:${'c'.repeat(64)}`;
+  let capturedArgs = null;
+
+  const runner = new ContainerRunner({
+    engine: 'docker',
+    hostPlatform: 'darwin',
+    hostArch: 'arm64',
+    exceptionMounts: [
+      { path: 'preexisting_cache', strategy: 'tmpfs' },
+      { path: 'node_modules', strategy: 'tmpfs' },
+    ],
+    probeExecutor: async (_cmd, cmdArgs) => {
+      if (cmdArgs[0] === '--version') return { ok: true, exitCode: 0, stdout: 'Docker version 29.10.2\n', stderr: '', notFound: false };
+      if (cmdArgs[0] === 'info') return { ok: true, exitCode: 0, stdout: '29.5.2\n', stderr: '', notFound: false };
+      if (cmdArgs[0] === 'image' && cmdArgs[1] === 'inspect') return { ok: true, exitCode: 0, stdout: `${pinnedDigest}\n`, stderr: '', notFound: false };
+      return { ok: true, exitCode: 0, stdout: '', stderr: '', notFound: false };
+    },
+    spawnExecutor: async spawnOpts => {
+      capturedArgs = spawnOpts.command;
+      writeFileSync(spawnOpts.stdoutPath, 'ok\n', 'utf8');
+      writeFileSync(spawnOpts.stderrPath, '', 'utf8');
+      const now = new Date().toISOString();
+      return {
+        exitCode: 0,
+        signal: null,
+        timedOut: false,
+        startedAt: now,
+        finishedAt: now,
+        stdoutBytes: 3,
+        stderrBytes: 0,
+        limits: [],
+      };
+    },
+  });
+
+  const runRes = await executeWithIntegrity({
+    kind: 'run',
+    store,
+    runner,
+    commit,
+    scenario: 'missing-exception-mount',
+    platform: 'linux-arm64',
+    containerImage: 'alpine:3.22',
+    command: ['sh', '-c', 'echo ok'],
+  });
+
+  assert.ok(Array.isArray(capturedArgs));
+  assert.ok(capturedArgs.includes('/workspace/preexisting_cache:rw,nosuid,nodev'));
+  assert.equal(capturedArgs.some(arg => arg.includes('/workspace/node_modules')), false);
+  assert.equal(existsSync(join(dir, 'node_modules')), false);
+  assert.ok(runRes.record.limits.some(item => /Skipped container tmpfs exception mount for 'node_modules'/i.test(item)));
+});
+
+// ---------------------------------------------------------------------------
+// 12. 회귀(#62-3): ContainerRunner 호스트 toolchain/commandPrefix/env 누수 차단
+// ---------------------------------------------------------------------------
+
+test('회귀(#62-3): ContainerRunner.execute는 호스트 req.toolchain의 toolchains·commandPrefix·env를 누수시키지 않고 lockfileHashes와 명시 containerToolchains만 반영한다', async t => {
+  const { dir, commit } = createTempGitRepo(t);
+  const pinnedDigest = `docker.io/library/alpine@sha256:${'d'.repeat(64)}`;
+  const outputDir = join(dir, '.unfold-lens', 'runs', commit, 'ctr-toolchain-guard', 'run-1');
+
+  const makeRunner = extraOpts => {
+    let capturedCommand = null;
+    const runner = new ContainerRunner({
+      engine: 'docker',
+      hostPlatform: 'darwin',
+      hostArch: 'arm64',
+      probeExecutor: async (_cmd, cmdArgs) => {
+        if (cmdArgs[0] === '--version') return { ok: true, exitCode: 0, stdout: 'Docker version 29.10.2\n', stderr: '', notFound: false };
+        if (cmdArgs[0] === 'info') return { ok: true, exitCode: 0, stdout: '29.5.2\n', stderr: '', notFound: false };
+        if (cmdArgs[0] === 'image' && cmdArgs[1] === 'inspect') return { ok: true, exitCode: 0, stdout: `${pinnedDigest}\n`, stderr: '', notFound: false };
+        return { ok: true, exitCode: 0, stdout: '', stderr: '', notFound: false };
+      },
+      spawnExecutor: async spawnOpts => {
+        capturedCommand = spawnOpts.command;
+        mkdirSync(join(spawnOpts.stdoutPath, '..'), { recursive: true });
+        writeFileSync(spawnOpts.stdoutPath, 'isolated\n', 'utf8');
+        writeFileSync(spawnOpts.stderrPath, '', 'utf8');
+        const now = new Date().toISOString();
+        return {
+          exitCode: 0,
+          signal: null,
+          timedOut: false,
+          startedAt: now,
+          finishedAt: now,
+          stdoutBytes: 9,
+          stderrBytes: 0,
+          limits: [],
+        };
+      },
+      ...extraOpts,
+    });
+    return { runner, getCapturedCommand: () => capturedCommand };
+  };
+
+  const hostToolchain = {
+    provider: 'uv',
+    commandPrefix: ['/opt/homebrew/bin/uv', 'run', '--no-project', '--'],
+    env: {
+      UV_CACHE_DIR: '/Users/host/Library/Caches/unfold-lens/tools/uv-cache',
+      UV_PROJECT_ENVIRONMENT: '/Users/host/repo/.unfold-lens/env/venv',
+      MISE_DATA_DIR: '/Users/host/.local/share/mise',
+    },
+    toolchains: {
+      node: '24.22.1',
+      cargo: '1.97.1',
+      uv: '0.14.0',
+      python3: '3.9.6',
+    },
+    lockfileHashes: {
+      'uv.lock': `sha256:${'1'.repeat(64)}`,
+    },
+  };
+
+  // (1) 기본 ContainerRunner: 호스트 toolchain 버전·접두사·경로 env 차단, lockfileHashes와 명시 profile/req env 유지
+  const { runner: defaultRunner, getCapturedCommand } = makeRunner({});
+  const res = await defaultRunner.execute({
+    targetRoot: dir,
+    commit,
+    command: ['sh', '-c', 'echo isolated'],
+    outputDir,
+    containerImage: 'alpine:3.22',
+    platform: 'linux-arm64',
+    profile: {
+      runner: 'container',
+      platform: 'linux-arm64',
+      image: 'alpine:3.22',
+      env: { CONTAINER_PROFILE_FLAG: 'yes' },
+    },
+    env: { EXPLICIT_REQ_FLAG: 'ok' },
+    toolchain: hostToolchain,
+  });
+
+  const cmd = getCapturedCommand();
+  assert.ok(Array.isArray(cmd));
+  assert.equal(cmd.some(arg => arg.includes('/opt/homebrew/bin/uv')), false);
+  assert.equal(cmd.some(arg => arg.includes('UV_CACHE_DIR')), false);
+  assert.equal(cmd.some(arg => arg.includes('UV_PROJECT_ENVIRONMENT')), false);
+  assert.equal(cmd.some(arg => arg.includes('MISE_DATA_DIR')), false);
+  assert.ok(cmd.includes('CONTAINER_PROFILE_FLAG=yes'));
+  assert.ok(cmd.includes('EXPLICIT_REQ_FLAG=ok'));
+  assert.deepEqual(cmd.slice(-3), ['sh', '-c', 'echo isolated']);
+
+  assert.equal(res.environment.runner, 'container');
+  assert.equal(res.environment.toolchains, undefined);
+  assert.deepEqual(res.environment.lockfileHashes, { 'uv.lock': `sha256:${'1'.repeat(64)}` });
+  assert.ok(res.limits.some(item => /Omitted host-side toolchain/i.test(item)));
+
+  // (2) 명시적 containerToolchains가 설정된 경우에만 해당 컨테이너 버전을 기록한다
+  const { runner: explicitRunner } = makeRunner({
+    containerToolchains: { sh: 'busybox-1.37' },
+  });
+  const resExplicit = await explicitRunner.execute({
+    targetRoot: dir,
+    commit,
+    command: ['sh', '-c', 'echo isolated'],
+    outputDir,
+    containerImage: 'alpine:3.22',
+    platform: 'linux-arm64',
+    toolchain: hostToolchain,
+  });
+  assert.deepEqual(resExplicit.environment.toolchains, { sh: 'busybox-1.37' });
 });
