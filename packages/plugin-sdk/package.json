@@ -1,0 +1,21 @@
+{
+  "name": "@unfold-lens/plugin-sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Shared zero-I/O plugin contracts (Runner, ToolchainProvider, Adapter, PluginRegistry) for Unfold Lens.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@unfold-lens/core": "0.1.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

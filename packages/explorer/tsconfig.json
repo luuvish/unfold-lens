@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "references": [
+    { "path": "../core" },
+    { "path": "../store" },
+    { "path": "../explainer" },
+    { "path": "../incremental" }
+  ],
+  "include": ["src"]
+}

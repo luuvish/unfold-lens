@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { recordId } from '../../src/record.ts';
+import { recordId } from '@unfold-lens/core';
 
 const commit = 'b2732b3488d41a5e7062c07f593dfb3fd5785b38';
 const repository = 'https://github.com/openedges/elk-rs';

@@ -1,13 +1,16 @@
 {
-  "compilerOptions": {
-    "target": "es2024",
-    "module": "nodenext",
-    "strict": true,
-    "noEmit": true,
-    // Node는 타입만 지우고 실행하므로, 지울 수 없는 문법은 여기서 막는다.
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "types": ["node"]
-  },
-  "include": ["src"]
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/plugin-sdk" },
+    { "path": "packages/store" },
+    { "path": "packages/toolchains" },
+    { "path": "packages/runners" },
+    { "path": "packages/adapters" },
+    { "path": "packages/explainer" },
+    { "path": "packages/incremental" },
+    { "path": "packages/app" },
+    { "path": "packages/explorer" },
+    { "path": "packages/cli" }
+  ]
 }

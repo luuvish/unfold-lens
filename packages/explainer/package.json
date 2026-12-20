@@ -1,0 +1,22 @@
+{
+  "name": "@unfold-lens/explainer",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Explanation authoring assistance and validation for Unfold Lens.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@unfold-lens/core": "0.1.0",
+    "@unfold-lens/store": "0.1.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

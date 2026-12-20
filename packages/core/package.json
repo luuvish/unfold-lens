@@ -1,0 +1,38 @@
+{
+  "name": "@unfold-lens/core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Pure domain core for Unfold Lens (record IDs, behavior review, explanation validation, schemas, errors).",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./record": {
+      "types": "./dist/record.d.ts",
+      "default": "./dist/record.js"
+    },
+    "./review-core": {
+      "types": "./dist/review-core.d.ts",
+      "default": "./dist/review-core.js"
+    },
+    "./explain-check": {
+      "types": "./dist/explain-check.d.ts",
+      "default": "./dist/explain-check.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "default": "./dist/schema.js"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  }
+}

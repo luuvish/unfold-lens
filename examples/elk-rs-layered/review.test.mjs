@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { recordId } from '../../src/record.ts';
-import { reviewBehaviors } from '../../src/review-core.ts';
+import { recordId, reviewBehaviors } from '@unfold-lens/core';
 
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const input = JSON.parse(read('review-input.json'));

@@ -1,0 +1,28 @@
+{
+  "name": "@unfold-lens/app",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Application workflow orchestration layer for Unfold Lens.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@unfold-lens/core": "0.1.0",
+    "@unfold-lens/plugin-sdk": "0.1.0",
+    "@unfold-lens/store": "0.1.0",
+    "@unfold-lens/toolchains": "0.1.0",
+    "@unfold-lens/runners": "0.1.0",
+    "@unfold-lens/adapters": "0.1.0",
+    "@unfold-lens/explainer": "0.1.0",
+    "@unfold-lens/incremental": "0.1.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

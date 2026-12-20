@@ -1,13 +1,19 @@
 {
-  "name": "unfold-lens",
+  "name": "unfold-lens-monorepo",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test \"tests/*.test.mjs\" \"examples/*/*.test.mjs\"",
-    "typecheck": "tsc --noEmit"
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "typecheck": "tsc -b --force",
+    "check:deps": "node scripts/check-deps.mjs",
+    "test": "node --test \"tests/*.test.mjs\" \"examples/*/*.test.mjs\""
   },
   "devDependencies": {
     "@types/node": "24.19.5",
