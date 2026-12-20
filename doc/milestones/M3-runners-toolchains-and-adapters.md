@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 상태 | 구현 완료 (PoC-1·크로스 OS CI 대기) |
+| 상태 | 구현 완료 (Docker/Colima PoC-1·실환경 E2E 검증, 크로스 OS CI·온라인 도구 대기) |
 | 선행 마일스톤 | [M2](M2-store-and-cli.md) + 아래 사전 PoC 게이트 통과 |
 | 대상 패키지 / 자산 | `@unfold-lens/toolchains`, `@unfold-lens/runners`, `@unfold-lens/adapters`, `unfold-lens collect` / `import` |
 | 포함 명세 ID | `UL-ARCH-003`, `UL-ARCH-005`, `UL-ARCH-011`, `UL-FEAT-001`, `UL-FEAT-006`, `UL-RUN-001`, `UL-RUN-002`, `UL-RUN-003`, `UL-RUN-005`, `UL-RUN-006`, `UL-RUN-007`, `UL-TOOL-001`, `UL-TOOL-002`, `UL-TOOL-003`, `UL-TOOL-004`, `UL-TOOL-005`, `UL-COL-001`, `UL-COL-002`, `UL-COL-003`, `UL-COL-004`, `UL-COL-005`, `UL-COL-006`, `UL-COL-007`, `UL-SAFE-003`, `UL-SAFE-005`, `UL-ACC-002`, `UL-ACC-004` |
@@ -16,9 +16,9 @@
 
 [08 문서 8절](../decisions/08-execution-environments-and-runners.md#8-확인하지-않은-것)과 [15 문서](../decisions/15-pre-implementation-spec-hardening.md)의 미검증 환경 가정을 소규모 임시 저장소에서 먼저 실증한다.
 
-- [ ] **PoC-1 (Container 마운트·권한·예외 오버레이):** *(차단됨 / 미실증 — 샌드박스 소켓 차단)* Docker/Podman에서 대상 루트 `readonly` + `.unfold-lens/` `read-write` 중첩 마운트 동작, UID/GID 소유권, 호스트에 없는 `node_modules/`·`.lake/` 처리 전략 확인 *(비샌드박스/CI 환경에서 별도 실증 필요)*
-- [ ] **PoC-2 (Python `uv` 비수정 격리):** *(부분 실증 — 오프라인 핵심 통과 및 `setuptools`/lockfile 함정 발견)* `UV_PROJECT_ENVIRONMENT` + `--frozen` + `PYTHONDONTWRITEBYTECODE=1` + `uv run --with` 격리 동작을 오프라인 더미 휠로 실증 완료; 실제 PyPI `debugpy`/`coverage`·`pytest -o cache_dir`는 온라인 환경에서 최종 확인 남음
-- [ ] **PoC-3 (`mise exec` 크로스 OS):** *(부분 실증 — macOS arm64 통과 및 4종 `MISE_*_DIR`·자동 신뢰 보안 함정 발견)* macOS arm64 `spawn` 실증 완료; Linux·Windows `spawn`은 CI 매트릭스에서 별도 실증 필요
+- [ ] **PoC-1 (Container 마운트·권한·예외 오버레이):** *(부분 실증 — macOS Colima 실컨테이너 통과; 네이티브 Linux CI·Podman 대기)* Docker/Colima(`linux/arm64`, `alpine:3.22`)에서 대상 루트 `:ro` + `.unfold-lens/` `:rw` 중첩 마운트, `--network none`, virtiofs 소유권, 부재 `exceptionMounts`(`node_modules`) 생략·`limits` 기록 및 대상 무오염을 실증 완료; 네이티브 Linux 호스트 `--user uid:gid` 실실행은 [GitHub Actions CI](../../.github/workflows/ci.yml) `container-poc`(`ubuntu-latest`)에서, Podman은 별도 환경에서 확인 남음
+- [ ] **PoC-2 (Python `uv` 비수정 격리):** *(부분 실증 — 오프라인 핵심 및 실 CLI L4 통과; 온라인 PyPI 도구 대기)* `UV_PROJECT_ENVIRONMENT` + `--frozen` + `PYTHONDONTWRITEBYTECODE=1` + `uv run --with` 격리 동작을 오프라인 더미 휠 및 실 CLI L4 실행으로 실증 완료; 실제 PyPI `debugpy`/`coverage`·`pytest -o cache_dir`는 온라인 환경에서 최종 확인 남음
+- [ ] **PoC-3 (`mise exec` 크로스 OS):** *(부분 실증 — macOS arm64 통과 및 CI 워크플로 정의; Linux·Windows 원격 CI 실행 대기)* macOS arm64 `spawn` 실증 완료 및 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) 3-OS 매트릭스 추가; 실제 GitHub Actions Linux·Windows `spawn` 실행 결과는 원격 CI에서 확인 남음
 
 ## 작업 분해
 
@@ -80,3 +80,23 @@
     - `npm run check:deps` → 종료 코드 `0` (`check:deps OK (11 packages, 68 source files verified, 0 cycles).`)
     - `npm test` → 종료 코드 `0` (`tests 109`, `pass 109`, `fail 0`; [tests/runners.test.mjs](../../tests/runners.test.mjs), [tests/toolchains.test.mjs](../../tests/toolchains.test.mjs), [tests/adapters.test.mjs](../../tests/adapters.test.mjs), [tests/app.test.mjs](../../tests/app.test.mjs), [tests/cli.test.mjs](../../tests/cli.test.mjs) 전부 통과 — macOS arm64에서 실제 `uv`·`mise exec`·`NODE_V8_COVERAGE`·`export → import` 왕복·변조 번들 거부·대상 `node_modules/` 플러그인 차단 검증 포함)
   - **미완료·미확인 게이트 항목:** ① PoC-1 실제 Docker/Podman 데몬 `:ro`+`:rw` 중첩 마운트·UID/GID·오버레이 실증(샌드박스 소켓 차단), ② 온라인 환경의 실제 PyPI `debugpy`/`coverage`·`pytest -o cache_dir` 실증, ③ `elk-rs` 실저장소 대상 `unfold-lens collect` 재현, ④ Linux·Windows CI 매트릭스(`UL-ACC-002`) 및 크로스 OS `mise`/`uv` 실행은 아직 확인하지 않았다.
+- **2026-12-20 — 실환경 E2E(Rust/Python/JS), Docker/Colima PoC-1 실증, 실결함 3건 수정 및 CI·결정성 파이프라인 구축 (`main` 반영)**
+  - **반영 커밋 (`main`):**
+    - `db46642c91ac872617a209808bba2baf3d9fa9c5` — `fix(runners,app): resolve POSIX PATH EPERM, guard missing container exceptionMounts, and isolate non-local toolchains (#59, #62)`
+    - `3746d9674d48547ceb2e7c82c775f6bbbba60352` — `ci: 크로스 플랫폼 결정성 검증, 문서 검사 및 Docker PoC GitHub Actions 워크플로 추가`
+  - **실환경 E2E·Docker/Colima PoC-1 실증(기준 `c70e3402951c2832d7b6b726b404c5f8c61617f4`, macOS arm64, `node v26.15.1`, `git 2.56.1`, `cargo 1.97.1`, `rustc 1.97.1`, `uv 0.14.0`, `python3 3.9.6`, `docker 29.10.2` / 서버 `29.5.2`, `colima 0.10.3`):**
+    - **Rust (`cargo 1.97.1`):** `Cargo.lock` 커밋 포함 표본 저장소에서 `init → doctor → collect --level L4 → annotate → review → explain --scaffold/--validate → export` 전체 통과(`CARGO_TARGET_DIR` `.unfold-lens/build/...` 격리, `pass`/`#[ignore]`→`not-run` 판정 파싱, `git status --porcelain --ignored` = `!! .unfold-lens/`). `Cargo.lock` 미커밋 대조군에서는 `cargo test`의 `Cargo.lock` 생성이 종료 코드 `2`(`IntegrityError`, 미복원)로 정상 차단됨을 확인(`UL-CLI-003`).
+    - **Python (`uv 0.14.0`) & JS (`node v26.15.1`):** `collect --level L4`에서 Python `uv --no-project`+`PYTHONDONTWRITEBYTECODE=1`(`unittest` `pass`/`not-run`, `__pycache__`/`.venv`/`uv.lock` 미생성) 및 JS `NODE_V8_COVERAGE`+TAP·`export → import`·`report`(HTML/MD)·`serve`(`/api/v1` `200`/`405`)·추적 파일 변조 `IntegrityError`(종료 코드 `2`, 미복원)를 확인했으며, 기본 셸 `PATH`의 `EPERM` 실행 실패(아래 결함 #1)를 노출·수정했다.
+    - **Docker/Colima PoC-1 (`linux/aarch64`, `alpine:3.22`, `virtiofs`):** macOS Colima virtiofs가 `/Users/luuvish`만 공유(`/tmp` 미공유)함을 확인한 뒤 공유 임시 저장소에서 `/workspace:ro` 쓰기 차단, `/workspace/.unfold-lens:rw` 쓰기 및 virtiofs 호스트 소유권(`uid=501:gid=20`), `--network none`(`lo` 단독), 불변 digest(`alpine@sha256:49340b34...`) 해석을 실증하고 결함 #2·#3을 노출·수정했다.
+  - **실결함 3건 수정 (`db46642c91ac872617a209808bba2baf3d9fa9c5`):**
+    1. **POSIX `PATH` `EPERM` 해소([packages/runners/src/process-utils.ts](../../packages/runners/src/process-utils.ts)):** `resolveCommandForPlatform`이 POSIX 베어 명령어를 `PATH`에서 `statSync().isFile()`+`accessSync(..., X_OK)`로 해석해 접근 불가(`EPERM`/`EACCES`) shims를 건너뛰도록 수정([tests/runners.test.mjs](../../tests/runners.test.mjs) 회귀 테스트 추가).
+    2. **부재 `exceptionMounts` `:ro` 마운트 실패(exit `125`) 방지([packages/runners/src/container.ts](../../packages/runners/src/container.ts)):** `buildContainerRunArgs`가 `lstatSync`로 호스트 마운트 지점을 사전 점검해 부재·비디렉터리 경로는 대상 저장소에 디렉터리를 생성하지 않고(`UL-SAFE-001`) 기본 `'skip'`+`limits` 기록(opt-in `onMissingMountpoint: 'error'` → `EnvironmentError`)으로 처리.
+    3. **비로컬 Runner 호스트 도구체인 누수 차단([packages/app/src/workflows.ts](../../packages/app/src/workflows.ts), [packages/runners/src/container.ts](../../packages/runners/src/container.ts)):** `container`/`remote` 실행 시 호스트 `toolchainManager.resolve()` 프로빙을 생략하고 저장소 고유 `lockfileHashes`만 보존(`UL-TOOL-005`), 호스트 `commandPrefix`·경로 `env`·`toolchains` 버전 누수를 차단([tests/runners.test.mjs](../../tests/runners.test.mjs), [tests/app.test.mjs](../../tests/app.test.mjs) 회귀 테스트 추가).
+  - **수정 후 통합·실환경·Docker PoC-1 재검증 (`main` 커밋 `7c68e04c76d49dc4cb2f1917686f24e8dfa8356e`, macOS arm64, Node.js `v26.15.1`):**
+    - **정적·결정성·단위 스위트:** `npm run clean && npm run build`, `npm run typecheck`, `npm run check:deps`(11개 패키지·68개 소스·순환 0건), `npm run check:docs`(40개 마크다운·747개 상대 링크·`UL-*` 102/102 확정·마일스톤 102/102 매핑·위반 0건), `npm run verify:determinism`(골든 SHA-256 4종 일치, `elk=36`, `synthetic=5`), `npm test`(루프백 허용, `UNFOLD_LENS_LIVE_DOCKER` 미설정: `tests 130`, `pass 128`, `fail 0`, `skipped 2`) 모두 종료 코드 `0`.
+    - **수정 후 기본 `PATH` 실 CLI 검증:** 기본 셸 `PATH` 그대로(정리 우회 없음) `packages/cli/dist/bin.js collect --level L4 --json` 실행 시 Python(`uv`, `python-dynamic`+`python-static`, `run: 1`, `observation: 2`, `verdict: 2`)과 JS(`node`, `js-ts-dynamic`+`js-ts-static`, `run: 1`, `observation: 3`, `verdict: 1`) 모두 종료 코드 `0`, `targetRuntimeFailures: 0`, `git status --porcelain --ignored` = `!! .unfold-lens/`.
+    - **수정 후 실 Docker/Colima PoC-1 검증 (`alpine:3.22`, Colima virtiofs 공유 경로):**
+      - `UNFOLD_LENS_LIVE_DOCKER=1 UNFOLD_LENS_DOCKER_IMAGE=alpine:3.22 node --test tests/container-live.test.mjs` → 종료 코드 `0` (`tests 2`, `pass 2`, `fail 0`).
+      - 부재 `exceptionMounts`(`node_modules`, `tmpfs`) 포함 실 CLI `collect --level L4 --profile docker-arm64 --json` → 종료 코드 `0`(기존 `125` 해소), `alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f` 해석, `run.limits`에 `node_modules` 마운트 생략 및 호스트 도구체인 프로빙 생략 기록, 호스트 `node_modules` 미생성(`git status --porcelain --ignored` = `!! .unfold-lens/`), `run.at.environment.toolchains`에 호스트 macOS `node`/`cargo`/`rustc`/`python3` 누수 0건 확인.
+    - **CI·검증 스크립트:** [.github/workflows/ci.yml](../../.github/workflows/ci.yml)(`verify` 3-OS 매트릭스 + `container-poc` `ubuntu-latest`), [scripts/check-docs.mjs](../../scripts/check-docs.mjs), [scripts/verify-cross-platform.mjs](../../scripts/verify-cross-platform.mjs), [tests/cross-platform.test.mjs](../../tests/cross-platform.test.mjs), [tests/container-live.test.mjs](../../tests/container-live.test.mjs) 반영.
+  - **미확인·잔여 경계:** ① GitHub Actions에서의 실제 Linux(`ubuntu-latest`)·Windows(`windows-latest`) 원격 `verify` 및 `container-poc`(네이티브 Linux 호스트 `--user uid:gid` 소유권 포함) 실행, ② Podman 데몬 실실행, ③ 온라인 PyPI `pytest`/`coverage`/`debugpy`·`cargo-llvm-cov`·`scip-*`/LSP/DAP 실연동, ④ `elk-rs` 실저장소 대상 `unfold-lens collect` 재현은 아직 수행하지 않았다.
