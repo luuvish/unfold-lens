@@ -1,6 +1,6 @@
 # Unfold Lens 문서 안내
 
-[분석 CLI와 웹 조회](spec/analysis-cli.md)에서 첫 조사를 시작합니다. [언어별 지원과 검증 기록](milestones/language-transition.md)에서 정적 분석 범위, 직접 실행할 수 있는 검증과 그 한계를 확인합니다.
+Unfold Lens는 **현재 개발된 프로그램의 상태**를 진단합니다. [제품 역할과 진단 요구](spec/README.md#프로그램-상태-진단)에서 조사할 내용을, [구현 점검과 개발 순서](milestones/program-diagnosis.md)에서 현재 확인한 기능과 남은 작업을 구분해 볼 수 있습니다. 사용 방법은 [분석 CLI와 웹 조회](spec/analysis-cli.md)를 참고합니다.
 
 | 순서 | 문서 | 다루는 질문 |
 | --- | --- | --- |
@@ -39,6 +39,9 @@
 | 기능 평가 | [20. 두 프로젝트로 검토한 개발 현황과 검증 커버리지](decisions/20-development-status-review.md) | 실제 기획·코드·검증 자료를 대조하고 1차 구현의 문서 수집과 현황판 조회 결과를 확인합니다. |
 | 보강 제안 | [21. 기존 검증 실태와 공백 분석](decisions/21-verification-practice-review.md) | 검증 방식·정의·실제 수행·확인 조건을 나누고, 근거가 부족한 범위를 보고합니다. |
 | 비교 조사 | [22. 경쟁 도구 레퍼런스와 비교 계획](decisions/22-competitive-references-and-comparison.md) | 기존 저장소와 실행 기록을 다루는 도구·서비스를 비교하고 동일 자료 평가 기준을 정리합니다. |
+| 구현 점검과 계획 | [프로그램 상태 진단](milestones/program-diagnosis.md) | 18~22번 문서의 적용 범위, 두 커밋의 관찰 결과, 개발 순서와 [구현 및 시험 결과](milestones/program-diagnosis.md#5-개발-결과)를 정리합니다. |
+| 세부 요구안 | [검증 현황과 커밋별 변경 추적 요구사항](spec/verification-practice.md) | 검증 방식별·요구조건별로 공백을 판단하는 기준을 정리합니다. |
+| 세부 구현안 | [검증 현황과 커밋별 변경 추적 구현 계획](milestones/verification-practice.md) | 직접 실행 경로 제거부터 검증 현황 조회와 브랜치 자동 갱신까지 VP-00~07의 작업과 VT-00~14의 인수 기준을 확인합니다. |
 | 구현 계획 | [재작성 구현 계획](milestones/reconstruction.md) | 기존 패키지별 변경 범위와 재사용 후보, RW-01~09의 선행 조건과 산출물을 확인합니다. |
 | 검증 계획 | [인수 시험과 전환 계획](milestones/reconstruction-checks.md) | 첫 구현 작업, 인수 시험 16개의 입력과 기대 결과, 분석 결과 형식과 조회 범위을 확인합니다. |
 | 요구사항 대응 | [기존 102개 조항과 신규 17개 요구](spec/reconstruction-requirements.md) | 작업과 인수 시험을 원래 조항까지 추적합니다. |

@@ -309,7 +309,15 @@ export function extractRust(files: readonly AnalysisFile[], sink: DraftSink): vo
     const key = add(tree.topNode, 'component', posix.basename(path), 'file');
     define(['contains', ...module], { path, key });
     const scope = { key, module, imports: new Map() };
-    for (const node of children(tree.topNode)) declaration(node, scope);
+    for (const node of children(tree.topNode)) {
+      declaration(node, scope);
+      if (node.name !== 'MacroInvocation' && node.name !== 'ExpressionStatement') continue;
+      const macro = node.name === 'MacroInvocation' ? node : node.getChild('MacroInvocation');
+      if (!macro || !/^(?:libfuzzer_sys::)?fuzz_target!\s*[\(\{]\s*\|/.test(read(macro))) continue;
+      const target = sink.add({ path, group: path, ...range(macro), area: 'verification', kind: 'test',
+        name: 'fuzz_target! ' + posix.basename(path), practice: 'fuzz' }, 'fuzz_target');
+      link(key, target, 'contains');
+    }
   }
   if (files.length) sink.limit('Rust 구문 기준이다. cfg 활성화 여부, 매크로 확장과 타입 기반 메서드 선택은 조사하지 않았다.');
   for (const resolve of pending) resolve();

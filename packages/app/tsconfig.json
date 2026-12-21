@@ -8,8 +8,6 @@
     { "path": "../core" },
     { "path": "../plugin-sdk" },
     { "path": "../store" },
-    { "path": "../toolchains" },
-    { "path": "../runners" },
     { "path": "../adapters" },
     { "path": "../explainer" },
     { "path": "../incremental" }

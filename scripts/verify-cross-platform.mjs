@@ -25,7 +25,7 @@ export const SYNTHETIC_COMMIT = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
  * macOS, Linux, Windows (`amd64`/`arm64`) 전 환경에서 동일한 입력에 대해 바이트 단위로 일치해야 한다.
  */
 export const GOLDEN_DIGESTS = Object.freeze({
-  extractionCanonicalSha256: 'b6c6617b8db6b72ef6c97bd71a0713cdc18aec15ff72e28330eac7bada1dafbf',
+  extractionCanonicalSha256: '40a7e5cbe1f5cdfd0259d274c5799b761d8b2e2939116ec6b3208dbac898b51f',
   syntheticNormalizedRecordsSha256: '178918476f86c23a0d29936c966bcac31a65de13900b19fef24f5cdc58337cd7',
   filteredEnvCanonicalSha256: 'cc211fca065ed4592beb2007da7926f4b9ae99242ee0e47448d36315d2298e01',
 });

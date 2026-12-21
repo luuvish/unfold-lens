@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import ts from 'typescript';
-import type { AnalysisFile } from '@unfold-lens/core';
+import type { AnalysisFile, ItemDraft } from '@unfold-lens/core';
 import type { DraftSink } from './analysis.js';
 
 /** 모듈과 심볼을 조사한 커밋 내부에서만 해석한다. tsconfig, 의존성, 대상의 스크립트를 읽거나 실행하지 않는다. */
@@ -61,6 +61,44 @@ function testingRole(checker: ts.TypeChecker, call: ts.CallExpression): 'test' |
   return undefined;
 }
 
+// 단순 이름 대신 해당 호출의 import 선언을 확인한다.
+function fastCheck(checker: ts.TypeChecker, expr: ts.Expression): string | undefined {
+  const base = ts.isPropertyAccessExpression(expr) ? expr.expression : expr;
+  if (!ts.isIdentifier(base)) return;
+  const binding = checker.getSymbolAtLocation(base)?.declarations?.[0];
+  if (!binding) return;
+  const imp = ts.findAncestor(binding, ts.isImportDeclaration);
+  if (!imp || !ts.isStringLiteral(imp.moduleSpecifier) || imp.moduleSpecifier.text !== 'fast-check') return;
+  if (ts.isImportSpecifier(binding) && expr === base) return (binding.propertyName ?? binding.name).text;
+  if ((ts.isNamespaceImport(binding) || ts.isImportClause(binding)) && ts.isPropertyAccessExpression(expr)) {
+    return expr.name.text;
+  }
+}
+
+function propertyCheck(checker: ts.TypeChecker, call: ts.CallExpression) {
+  const prop = call.arguments[0];
+  if (fastCheck(checker, call.expression) !== 'assert' || !prop || !ts.isCallExpression(prop)
+    || !['property','asyncProperty'].includes(fastCheck(checker, prop.expression) ?? '')) return false;
+  return prop.arguments.length > 1 && prop.arguments.slice(0, -1).some(arg =>
+    ts.isCallExpression(arg) && !!fastCheck(checker, arg.expression));
+}
+
+function assertionPractice(checker: ts.TypeChecker, node: ts.Node): ItemDraft['practice'] {
+  if (!ts.isCallExpression(node)) return;
+  let name: string | undefined;
+  if (ts.isPropertyAccessExpression(node.expression)) name = node.expression.name.text;
+  else if (ts.isIdentifier(node.expression)) {
+    const binding = checker.getSymbolAtLocation(node.expression)?.declarations?.[0];
+    if (binding && ts.isImportSpecifier(binding)) name = (binding.propertyName ?? binding.name).text;
+  }
+  if (!name) return;
+  if (/^toMatch(?:Inline)?Snapshot$/.test(name)) return 'snapshot';
+  if (!/^(?:toBe|toEqual|toStrictEqual|equal|strictEqual|deepEqual|deepStrictEqual)$/.test(name)) return;
+  const expected = node.arguments[name.startsWith('to') ? 0 : 1];
+  if (expected && (ts.isLiteralExpression(expected) || [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword,
+    ts.SyntaxKind.NullKeyword].includes(expected.kind))) return 'example';
+}
+
 function exits(statement: ts.Statement): boolean {
   if (ts.isBlock(statement)) return statement.statements.some(exits);
   return ts.isThrowStatement(statement) || ts.isReturnStatement(statement);
@@ -97,10 +135,10 @@ export function extractCode(files: readonly AnalysisFile[], sink: DraftSink): vo
     }
     const add = (
       node: ts.Node, kind: string, name: string, anchor: string,
-      condition?: string, end: ts.Node = node, group = path,
+      condition?: string, end: ts.Node = node, group = path, practice?: ItemDraft['practice'],
     ) => sink.add({
       path, area: kind === 'test' || kind === 'assertion' ? 'verification' : 'implementation',
-      kind, name, group, start: lineAt(node.getStart(source)), end: lineAt(end.end - 1),
+      kind, name, group, ...(practice ? { practice } : {}), start: lineAt(node.getStart(source)), end: lineAt(end.end - 1),
       ...(condition ? { condition } : {}),
     }, anchor);
     if (!source.statements.length) continue;
@@ -200,14 +238,16 @@ export function extractCode(files: readonly AnalysisFile[], sink: DraftSink): vo
           ts.forEachChild(node, child => visit(child, { key, kind: 'test' }, condition));
           return;
         }
-        if (role === 'assertion' && owner.kind === 'test') {
+        const property = owner.kind === 'test' && propertyCheck(checker, node);
+        if ((role === 'assertion' || property) && owner.kind === 'test') {
           // expect(value).toEqual(expected)의 기대값까지 인용한다.
           let assertion: ts.Node = node;
           while (ts.isPropertyAccessExpression(assertion.parent) && ts.isCallExpression(assertion.parent.parent)) {
             assertion = assertion.parent.parent;
           }
           const name = assertion.getText(source);
-          const key = add(assertion, 'assertion', name, owner.key + '/' + name, condition);
+          const key = add(assertion, 'assertion', name, owner.key + '/' + name, condition, assertion, path,
+            property ? 'property' : assertionPractice(checker, assertion));
           link(owner.key, key, 'contains', '시험 본문의 단언문이다.');
         }
 

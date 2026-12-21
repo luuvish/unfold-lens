@@ -4,7 +4,7 @@
 
 **거절 응답을 시험한 것만으로 기록 보호까지 확인했는가?** 검토자가 응답과 기록 보호에 각각 필요한 의무를 지정한다. 응답을 확인한 시험은 첫 의무에만 연결한다. 이때 시험이 통과해도 기록 보호는 절차 미연결로 남는다.
 
-아래는 `unfold-lens/analysis/1` 결과에 적용하는 현재 입력 규약이다. [입력 검사](../../packages/core/src/evaluation-plan.ts), [검증·진행 판정](../../packages/core/src/evaluation.ts), [성능 판정](../../packages/core/src/evaluation-performance.ts)을 구분한다. 평가는 저장된 자료를 읽어 다시 계산하며 대상 코드를 실행하지 않는다.
+신규 결과는 `unfold-lens/analysis/2`를 사용한다. `/1` 원본의 내용 ID와 판정 방식은 그대로 유지한다. 검토 자료가 실제로 추가되면 `/2` 자식 결과를 저장한다. [입력 검사](../../packages/core/src/evaluation-plan.ts), [검증·진행 판정](../../packages/core/src/evaluation.ts), [성능 판정](../../packages/core/src/evaluation-performance.ts)을 구분한다. 평가는 저장된 자료를 읽어 다시 계산하며 대상 코드를 실행하지 않는다.
 
 ## 1. 한 건의 시험 보고서를 추가하는 방법
 
@@ -43,6 +43,8 @@ unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --json --non-in
 
 `BASE`는 기존 분석 결과 ID이며 `RESULT`는 `apply` 응답의 `id`다. 동일 수행 ID에 같은 내용을 다시 넣으면 한 번만 센다. 같은 ID에 다른 내용을 넣으면 오류다. **`plan`을 생략하면 기존 계획을 유지하고 지정하면 계획 전체를 교체한다.** 기존 결과 ID로 이전 계획과 판정을 조회할 수 있다.
 
+`runs`의 `externalId`는 외부 기록 식별자다. `performedAt`은 시간대가 포함된 실제 수행 시각이다. 시각을 모르면 생략한다. `importedAt`은 처음 반입할 때 시스템이 부여한다. 원시 출력은 [외부 보고서](analysis-cli.md#3-정적-분석과-외부-보고서) 입력도 지원한다.
+
 `runs`에서 `condition`·`expected`·`observed`는 선택 사항이다. `status`는 절차 자체의 통과 `passed`, 실패 `failed`, 명시적 미수행 `skipped`, 실행기 오류 `error`를 구분한다. 보고서에 수행 기록이 없으면 빈 수행을 만들지 않는다.
 
 ## 2. 검토한 조건과 계획을 입력하는 규칙
@@ -60,7 +62,9 @@ unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --json --non-in
 
 - `criteria`·`stages`·`tasks`의 `rule`은 적용할 기준이 모두 필요한 `all` 또는 하나 이상 필요한 `any`다. 규칙이나 대상 목록이 없으면 완료를 단정하지 않는다.
 - 의무 하나는 성질과 환경·입력 한 조합이다. 절차에 해당하는 같은 커밋·환경의 수행만 적용하며 `condition`을 지정하면 같은 문자열이 필요하다. 적용하지 않은 수행과 이유는 `evaluation.obligations[].excluded`에 남는다.
-- `expected`를 지정하면 `observed`와 직접 대조한다. 관찰값이 없으면 판정 불가다. `expected`를 생략하는 것은 해당 절차 판정 자체를 근거로 채택한다는 뜻이다. 반환값 성공만으로 여러 성질을 확인했다고 등록하지 않는다.
+- `expected`를 지정하면 `observed`와 직접 대조한다. 관찰값이 없으면 판정 불가다. `/1`에서 `expected`를 생략하면 절차 판정을 채택한다. `/2`에서 시험 의무의 `expected`를 생략하면 `checks`로 해당 시험의 단언을 채택한 이유까지 지정해야 한다. 근거가 없으면 `missing-check`로 남는다. 반환값 성공만으로 여러 성질을 확인했다고 등록하지 않는다.
+- `checks`는 `{ "procedureId": "V1", "assertionId": "A1", "reason": "거절 여부를 직접 대조했다" }` 형태의 배열이다. 같은 결과에서 추출한 시험과 그 안의 단언 ID를 사용한다. `testScope`는 계획에 명시된 `unit`·`integration`·`e2e` 중 하나를 선택한다. 경로에서만 추정한 범위는 `diagnosis.methods[].scopeCandidate`로 구분한다.
+- 원문이 참고·제안·보류·대체 상태이면 필수 의무나 성능 목표로 지정할 수 없다. 상태 미확인 원문은 출처가 있는 외부 계획이 필수 의무로 지정할 경우 그 계획의 범위에서만 적용한다.
 - `evaluation.procedures`는 계획이 없어도 시험 정의와 수행 여부를 보여준다. `evaluation.obligations`는 미연결 `unlinked`, 수행 미확인 `missing-run`, 적용 가능한 수행 없음 `no-applicable-run` 등을 구별한다. `assessments`에서 근거가 된 각 수행을 확인한다. 종합 판정은 `met`·`unmet`·`conflict`·`unknown`이다.
 
 ## 3. 성능 자료를 반입하는 방법

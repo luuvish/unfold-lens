@@ -66,7 +66,11 @@ function evaluateVerification(input: EvaluationInput, plan: ParsedPlan) {
       if (reason) excluded.push({ runId: run.id, reason });
       return !reason;
     });
-    const assessments = applicable.map(r => assess(r, o, annotations.get(r.id)));
+    const assessments = applicable.map(r =>
+      input.schema === 'unfold-lens/analysis/2' && o.method === 'test' && o.expected === undefined
+        && (r.status === 'passed' || r.status === 'failed') && !o.checks?.some(c => c.procedureId === r.itemId)
+        ? { runId: r.id, status: 'unknown' as const, reason: 'missing-check' }
+        : assess(r, o, annotations.get(r.id)));
     const verdicts = new Set(assessments.map(a => a.status));
     const eligible = required === 'required' || required === 'supplemental';
     let status: Verdict = 'unknown';

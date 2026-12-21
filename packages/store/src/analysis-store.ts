@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  assertAnalysis, canonicalJson, evaluateAnalysis, IntegrityError, SchemaError, validateAnalysis, type AnalysisSnapshot,
+  analysisId, assertAnalysis, canonicalJson, evaluateAnalysis, IntegrityError, SchemaError, validateAnalysis, type AnalysisSnapshot,
 } from '@unfold-lens/core';
 import { assertGitRepo } from './git.js';
-import { acquireWriteLock, assertCleanBeforeRun, verifyAfterRunAndCleanup } from './integrity.js';
+import { acquireWriteLock } from './integrity.js';
 import { assertSafeRelativePosixPath, getLensRoot, toFsPath } from './paths.js';
 import { scanSecretPatterns } from './secrets.js';
 
@@ -38,41 +38,6 @@ async function directory(root: string, create: boolean): Promise<string | undefi
 export function rejectSensitiveAnalysis(value: unknown): void {
   if (scanSecretPatterns(JSON.stringify(value)).length > 0) {
     throw new SchemaError('민감정보 패턴을 발견해 분석 자료의 사용을 중지했습니다.');
-  }
-}
-
-/** 실행 중의 원시 출력은 임시 디렉터리에서만 읽고 검토 가능한 사건만 별도 결과로 저장한다. */
-export async function captureAnalysisOutput<T>(
-  root: string, commit: string, execute: (outputDir: string) => Promise<T>,
-): Promise<{ execution: T; stdout: string; stderr: string }> {
-  const dir = await directory(root, false);
-  assertAnalysis(dir, '저장된 분석 결과가 없습니다.');
-  const lock = await acquireWriteLock(root);
-  try {
-    const before = await assertCleanBeforeRun(root, commit);
-    const temp = await mkdtemp(join(dir, '.run-'));
-    try {
-      const execution = await execute(temp);
-      const processDir = join(temp, 'process');
-      assertAnalysis((await statEntry(processDir))?.isDirectory(), '실행 출력 경로를 확인할 수 없습니다.');
-      async function output(stream: string) {
-        const path = join(processDir, stream);
-        const stat = await statEntry(path);
-        assertAnalysis(stat?.isFile() && stat.size <= 8 * 1024 * 1024, '실행 출력은 스트림마다 최대 8 MiB입니다.');
-        const text = await readFile(path, 'utf8');
-        rejectSensitiveAnalysis(text);
-        return text;
-      }
-      return { execution, stdout: await output('stdout'), stderr: await output('stderr') };
-    } finally {
-      try {
-        await rm(temp, { recursive: true, force: true });
-      } finally {
-        await verifyAfterRunAndCleanup(root, before);
-      }
-    }
-  } finally {
-    await lock.release();
   }
 }
 
@@ -115,13 +80,76 @@ export async function listAnalysisIds(root: string): Promise<string[]> {
     .map(entry => entry.name.slice(0, -5)).filter(id => resultPattern.test(id)).sort();
 }
 
-export async function saveAnalysis(root: string, result: AnalysisSnapshot): Promise<void> {
+// API의 ID 순서는 유지하고 웹에서만 최근에 저장한 결과부터 한 페이지씩 읽는다.
+export async function analysisPage(root: string, page: number) {
+  assertAnalysis(Number.isSafeInteger(page) && page >= 1, '목록 페이지 번호가 잘못되었습니다.');
+  const dir = await directory(root, false);
+  const files = [];
+  const size = 8;
+  if (dir) for (const id of await listAnalysisIds(root)) {
+    const info = await statEntry(join(dir, id + '.json'));
+    if (info?.isFile()) files.push({ id, time: info.mtimeMs });
+  }
+  files.sort((a, b) => b.time - a.time);
+  const pages = Math.max(1, Math.ceil(files.length / size));
+  assertAnalysis(page <= pages, '해당 목록 페이지가 없습니다.');
+  const rows = [];
+  for (const { id } of files.slice((page - 1) * size, page * size)) {
+    try {
+      const { commit, createdAt, reason, items, runs } = await readAnalysis(root, id);
+      rows.push({ id, commit, createdAt, reason, items: items.length, runs: runs.length });
+    } catch (error) {
+      if (!(error instanceof SchemaError)) throw error;
+      rows.push({ id, reason: '저장된 결과를 읽을 수 없음' });
+    }
+  }
+  return { rows, total: files.length, pages, page };
+}
+
+function checkpoint(dir: string, branch: string) {
+  return join(dir, '.' + analysisId('watch', branch) + '.json');
+}
+
+export async function watchResult(root: string, branch: string): Promise<AnalysisSnapshot | undefined> {
+  const dir = await directory(root, false);
+  if (!dir) return;
+  const path = checkpoint(dir, branch);
+  const info = await statEntry(path);
+  if (!info) return;
+  assertAnalysis(info.isFile(), '추적 상태 파일이 잘못되었습니다.');
+  const row = JSON.parse(await readFile(path, 'utf8'));
+  assertAnalysis(row?.branch === branch && resultPattern.test(row.next)
+    && (!row.previous || resultPattern.test(row.previous)), '추적 결과 참조가 잘못되었습니다.');
+  // 상태 파일을 먼저 교체한다. 결과 공개가 중단되면 직전 성공 지점에서 재시작한다.
+  if (await statEntry(join(dir, row.next + '.json'))) return readAnalysis(root, row.next);
+  if (row.previous) return readAnalysis(root, row.previous);
+}
+
+interface WatchUpdate { branch: string; previous?: string }
+
+async function advance(dir: string, watch: WatchUpdate, next: string) {
+  const temp = join(dir, '.' + randomUUID() + '.tmp');
+  try {
+    await writeFile(temp, canonicalJson({ ...watch, next }), { flag: 'wx', mode: 0o600 });
+    await rename(temp, checkpoint(dir, watch.branch));
+  } finally {
+    await unlink(temp).catch(() => undefined);
+  }
+}
+
+export async function saveAnalysis(root: string, result: AnalysisSnapshot, watch?: WatchUpdate): Promise<void> {
   verify(result);
   const content = canonicalJson(result) + '\n';
   const dir = await directory(root, true);
   assertAnalysis(dir, '분석 저장 경로를 만들 수 없습니다.');
-  const lock = await acquireWriteLock(root);
+  const lock = await acquireWriteLock(root, watch ? { timeoutMs: 10000 } : {});
   try {
+    if (watch) {
+      const current = await watchResult(root, watch.branch);
+      if (current?.id !== watch.previous) {
+        throw new IntegrityError('동시에 다른 갱신이 완료되었습니다. 마지막 성공 지점에서 다시 확인하세요.');
+      }
+    }
     if (result.parent) {
       const previous = await readAnalysis(root, result.parent);
       const ids = new Set(previous.items.map(item => item.id));
@@ -133,11 +161,13 @@ export async function saveAnalysis(root: string, result: AnalysisSnapshot): Prom
     const file = join(dir, result.id + '.json');
     if (await statEntry(file)) {
       await readAnalysis(root, result.id);
+      if (watch) await advance(dir, watch, result.id);
       return;
     }
     const temp = join(dir, '.' + randomUUID() + '.tmp');
     try {
       await writeFile(temp, content, { flag: 'wx', mode: 0o600 });
+      if (watch) await advance(dir, watch, result.id);
       // 링크 생성은 완성된 파일만 공개하며 기존 결과를 덮어쓸 수 없다.
       await link(temp, file);
     } finally {

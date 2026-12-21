@@ -1,6 +1,6 @@
 import {
-  analysisId, canonicalJson, relationFor, sealAnalysis,
-  type AnalysisItem, type AnalysisSnapshot,
+  analysisId, canonicalJson, relationFor, sealAnalysis, evaluateAnalysis,
+  type AnalysisComparison, type AnalysisItem, type AnalysisSnapshot,
 } from '@unfold-lens/core';
 import type { GitDiffNameStatusEntry } from '@unfold-lens/store';
 
@@ -40,7 +40,11 @@ export function continueAnalysis(
   });
 }
 
-export function compareAnalysis(base: AnalysisSnapshot, head: AnalysisSnapshot) {
+function location(item?: AnalysisItem) {
+  return item ? item.path + ':' + item.start + '-' + item.end : undefined;
+}
+
+export function compareAnalysis(base: AnalysisSnapshot, head: AnalysisSnapshot, reviewed = base) {
   const old = new Map(base.items.map(item => [item.id, item]));
   const now = new Map(head.items.map(item => [item.id, item]));
   const added = [...now.keys()].filter(id => !old.has(id));
@@ -58,28 +62,86 @@ export function compareAnalysis(base: AnalysisSnapshot, head: AnalysisSnapshot) 
   const beforeLinks = new Map(base.relations.map(link => [link.id, link]));
   const afterLinks = new Map(head.relations.map(link => [link.id, link]));
   const review = new Set<string>();
-  for (const link of [...base.relations, ...head.relations]) {
+  const reviews: AnalysisComparison['reviews'] = [];
+  const linkIds = new Set([...beforeLinks.keys(), ...afterLinks.keys()]);
+  const addReview = (id: string, reason: string, itemIds: string[], before = old) => {
+    if (review.has(id)) return;
+    review.add(id);
+    const locations = (index: Map<string, AnalysisItem>) => itemIds.flatMap(key => {
+      const path = location(index.get(key));
+      return path ? [path] : [];
+    });
+    reviews.push({ id, reason, itemIds, before: locations(before), after: locations(now) });
+  };
+  for (const id of linkIds) {
+    const a = beforeLinks.get(id);
+    const b = afterLinks.get(id);
+    const link = b ?? a!;
+    if (link.origin === 'extractor' && ['contains','provides','entry'].includes(link.kind)) continue;
     for (const [left, right] of [[link.from, link.to], [link.to, link.from]]) {
       const neighbors = related.get(left) ?? new Set();
       neighbors.add(right);
       related.set(left, neighbors);
     }
-    const a = beforeLinks.get(link.id);
-    const b = afterLinks.get(link.id);
-    if (!a || !b || a.state !== b.state || a.reason !== b.reason ||
-        roots.has(link.from) || roots.has(link.to)) review.add(link.id);
+    // 정적 재조사에 이전 검토가 없는 사실만으로 관계가 바뀌었다고 보지 않는다.
+    if (a?.origin === 'review' && b?.origin !== 'review') continue;
+    const endpoints = [link.from, link.to];
+    if (endpoints.some(key => roots.has(key))) addReview(id, '연결된 원본 변경', endpoints);
+    else if (!a || !b || a.state !== b.state || a.origin !== b.origin ||
+      (b.origin === 'review' && a.reason !== b.reason)) addReview(id, '관계 변경', endpoints);
   }
-  const affected = new Set(roots);
-  for (const id of affected) for (const neighbor of related.get(id) ?? []) affected.add(neighbor);
+  const previous = new Map(reviewed.items.map(i => [i.id, i]));
+  const revised = (id: string) => previous.get(id)?.revision !== now.get(id)?.revision;
+  for (const r of reviewed.relations) {
+    if (r.origin !== 'review' || afterLinks.get(r.id)?.origin === 'review') continue;
+    const endpoints = [r.from, r.to];
+    if (endpoints.some(revised)) addReview(r.id, '이전 검토의 원문 변경 또는 삭제', endpoints, previous);
+  }
+  let impact: AnalysisComparison['impact'];
+  if (reviewed.plan) {
+    const plan = evaluateAnalysis(reviewed);
+    const obligations = new Set<string>();
+    for (const duty of plan.obligations) {
+      const ids = [duty.specId, ...duty.procedureIds, ...(duty.checks ?? []).map(c => c.assertionId)];
+      if (ids.some(revised)) {
+        obligations.add(duty.id);
+        if (!head.plan) addReview(duty.id, '조건 또는 검사 기준 변경', ids, previous);
+      }
+    }
+    const metrics = plan.metrics.filter(m => revised(m.implementationId) || revised(m.procedureId)).map(m => m.id);
+    for (const goal of plan.performance) {
+      if (revised(goal.specId) || metrics.includes(goal.metricId)) obligations.add(goal.id);
+    }
+    const criteria = new Set(plan.criteria.filter(c => c.obligationIds.some(id => obligations.has(id))
+      || c.implementationIds?.some(revised)).map(c => c.id));
+    const stages = new Set(plan.stages.filter(s => s.criterionIds.some(id => criteria.has(id))).map(s => s.id));
+    const tasks = plan.tasks.filter(t => t.stageIds.some(id => stages.has(id))).map(t => t.id);
+    impact = { obligations: [...obligations], metrics, criteria: [...criteria], stages: [...stages], tasks };
+  }
+  const affected = new Set<string>();
+  for (const id of roots) for (const neighbor of related.get(id) ?? []) affected.add(neighbor);
   const ids = (result: AnalysisSnapshot) => new Set(result.runs.map(run => run.id));
   const oldRuns = ids(base);
   const newRuns = ids(head);
+  const evidence = head.runs.filter(r => !oldRuns.has(r.id)).map(r => ({
+    id: r.id, reason: !r.performedAt ? '기록 추가, 수행 시점 미확인'
+      : Date.parse(r.performedAt) <= Date.parse(base.createdAt) ? '이전 수행 기록 반입' : '기준 결과 이후 수행 기록 반입',
+  }));
+  const sources = [...new Set([...roots, ...moved])].map(itemId => ({
+    itemId, area: (now.get(itemId) ?? old.get(itemId))!.area, before: location(old.get(itemId)), after: location(now.get(itemId)),
+  }));
+  const comparison: AnalysisComparison = {
+    base: base.id, added, removed, changed, moved, sources, reviews, evidence,
+    ...(reviewed.plan || reviewed.relations.some(r => r.origin === 'review') ? { reviewBase: reviewed.id } : {}),
+    ...(impact ? { impact } : {}),
+    differentSchema: base.schema !== head.schema,
+    planChanged: canonicalJson({ plan: base.plan }) !== canonicalJson({ plan: head.plan }),
+    scopeChanged: analysisId('scope', base.scope) !== analysisId('scope', head.scope),
+  };
   return {
-    base: base.id, head: head.id, added, removed, changed, moved,
+    ...comparison, head: head.id,
     relationsToReview: [...review], possiblyAffected: [...affected].filter(id => !roots.has(id)),
     runsAdded: [...newRuns].filter(id => !oldRuns.has(id)),
     runsAbsent: [...oldRuns].filter(id => !newRuns.has(id)),
-    planChanged: canonicalJson({ plan: base.plan }) !== canonicalJson({ plan: head.plan }),
-    scopeChanged: analysisId('scope', base.scope) !== analysisId('scope', head.scope),
   };
 }

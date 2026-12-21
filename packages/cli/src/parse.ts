@@ -1,6 +1,5 @@
 import { parseArgs } from 'node:util';
 import { UnfoldLensError } from '@unfold-lens/core';
-import type { AnalysisRunFormat } from '@unfold-lens/app';
 
 export const CLI_COMMANDS = ['analysis'] as const;
 export type CliCommandName = (typeof CLI_COMMANDS)[number];
@@ -17,12 +16,12 @@ export interface GlobalCliOptions {
 
 export type AnalysisAction =
   | { action: 'scan'; base?: string }
+  | { action: 'watch'; branch: string; base?: string; once: boolean }
   | { action: 'list' }
-  | { action: 'show'; result: string; item?: string; find?: string; format?: 'html' | 'markdown' }
+  | { action: 'show'; result: string; item?: string; find?: string; group?: string; format?: 'html' | 'markdown' }
   | { action: 'apply'; result: string; input: string }
   | { action: 'diff'; base: string; result: string }
-  | { action: 'serve'; host: string; port: number }
-  | { action: 'run'; result: string; format: AnalysisRunFormat; args: string[]; timeoutMs?: number };
+  | { action: 'serve'; host: string; port: number };
 
 export type ParsedCliCommand =
   | { command: 'version' | 'help'; global: GlobalCliOptions }
@@ -32,9 +31,9 @@ const options = {
   target: { type: 'string' }, commit: { type: 'string' },
   json: { type: 'boolean' }, 'non-interactive': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
-  result: { type: 'string' }, item: { type: 'string' }, input: { type: 'string' },
+  result: { type: 'string' }, item: { type: 'string' }, group: { type: 'string' }, input: { type: 'string' },
   base: { type: 'string' }, format: { type: 'string' }, find: { type: 'string' },
-  host: { type: 'string' }, port: { type: 'string' }, timeout: { type: 'string' },
+  host: { type: 'string' }, port: { type: 'string' }, branch: { type: 'string' }, once: { type: 'boolean' },
 } as const;
 
 export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
@@ -44,6 +43,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   try {
     parsed = parseArgs({ args, options, allowPositionals: true, strict: true, tokens: true });
   } catch (error) {
+    if (args.includes('analysis') && args.includes('run')) {
+      throw new CliUsageError('대상 명령을 실행하지 않습니다. 외부 보고서는 analysis apply --input 으로 반입하세요.');
+    }
     throw new CliUsageError((error as Error).message);
   }
   const { values, positionals } = parsed;
@@ -61,9 +63,10 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   if (command && command !== 'analysis' && !(command === 'help' && (!action || action === 'analysis'))) {
     throw new CliUsageError('지원하는 명령은 analysis입니다. --help로 사용법을 확인하세요.');
   }
+  if (action === 'run') throw new CliUsageError('대상 검증 실행은 지원하지 않습니다. 외부 기록은 analysis apply로 반입하세요.');
   if (values.version) return { command: 'version', global };
   if (values.help || command === 'help' || (command === 'analysis' && !action)) return { command: 'help', global };
-  if (positionals.length !== 2 || (action !== 'run' && separator !== -1)) {
+  if (positionals.length !== 2 || separator !== -1) {
     throw new CliUsageError('analysis 하위 명령 한 개가 필요합니다.');
   }
   function accept(...keys: string[]) {
@@ -74,7 +77,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       throw new CliUsageError('빈 옵션 값은 사용할 수 없습니다.');
     }
   }
-  function requireOption(key: 'result' | 'input' | 'base') {
+  function requireOption(key: 'result' | 'input' | 'base' | 'branch') {
     const value = values[key];
     if (!value) throw new CliUsageError('--' + key + ' 값이 필요합니다.');
     return value;
@@ -91,6 +94,10 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       accept('commit', 'base');
       payload = { action, base: values.base };
       break;
+    case 'watch':
+      accept('branch', 'base', 'once');
+      payload = { action, branch: requireOption('branch'), base: values.base, once: !!values.once };
+      break;
     case 'list':
       accept();
       payload = { action };
@@ -104,22 +111,11 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       payload = { action, base: requireOption('base'), result: requireOption('result') };
       break;
     case 'show': {
-      accept('result', 'item', 'find', 'format');
-      const { item, find, format } = values;
-      if (item && find) throw new CliUsageError('--item과 --find는 함께 지정할 수 없습니다.');
+      accept('result', 'item', 'find', 'group', 'format');
+      const { item, find, group, format } = values;
+      if ([item, find, group].filter(Boolean).length > 1) throw new CliUsageError('--item, --find, --group 중 하나만 지정하세요.');
       if (format !== undefined && format !== 'html' && format !== 'markdown') throw new CliUsageError('--format은 html 또는 markdown입니다.');
-      payload = { action, result: requireOption('result'), item, find, format };
-      break;
-    }
-    case 'run': {
-      accept('result', 'format', 'timeout');
-      const { format, timeout } = values;
-      if (format !== 'tap' && format !== 'rust' && format !== 'python' && format !== 'lean') {
-        throw new CliUsageError('시험 출력 형식을 --format tap|rust|python|lean으로 지정하세요.');
-      }
-      if (separator < 0 || !argv[separator + 1]?.trim()) throw new CliUsageError('-- 뒤에 실행할 명령이 필요합니다.');
-      payload = { action, result: requireOption('result'), format, args: argv.slice(separator + 1),
-        timeoutMs: timeout ? integer(timeout, 1, 2147483647) : undefined };
+      payload = { action, result: requireOption('result'), item, find, group, format };
       break;
     }
     case 'serve': {

@@ -162,7 +162,7 @@ test('AT-10 같은 수행을 중복 반입하거나 여러 의무에서 인용�
   const [s, v] = snapshot.items;
   const patch = {
     reason: source, runs: [{ ...e1, itemId: v.id }],
-    plan: { scope, obligations: [duty('A', s.id, [v.id]), duty('B', s.id, [v.id])] },
+    plan: { scope, obligations: [duty('A', s.id, [v.id], { expected: '거절' }), duty('B', s.id, [v.id], { expected: '거절' })] },
   };
   const first = applyAnalysisReview(snapshot, patch);
   const next = applyAnalysisReview(first, patch);

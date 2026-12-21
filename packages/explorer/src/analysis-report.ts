@@ -1,8 +1,13 @@
+import type { analysisPage } from '@unfold-lens/store';
 import type { AnalysisView } from '@unfold-lens/core';
 import { escapeHtml } from './report-html.js';
 import { renderAnalysisGraph } from './analysis-graph.js';
 
 const terms: Readonly<Record<string, string>> = {
+  program: '프로그램', component: '구성 요소', feature: '기능', scenario: '시나리오',
+  accepted: '채택', proposed: '제안', deferred: '보류', reference: '참고', 'missing-check': '단언 채택 근거 필요',
+  check: '검사', proof: '증명', audit: '감사', example: '예제 기반', property: '속성 기반', snapshot: '스냅샷 비교', fuzz: '퍼징',
+  unit: '단위', integration: '통합', e2e: '종단 간',
   spec: '명세', implementation: '구현', verification: '검증',
   met: '충족', unmet: '불충족', unknown: '미확인', conflict: '상충', confirmed: '확인', candidate: '후보',
   executed: '수행 확인', skipped: '미수행', error: '조사 실패', passed: '통과', failed: '실패',
@@ -28,7 +33,8 @@ function list(values?: string[]): string {
   return values?.join(' · ') || '—';
 }
 
-type Cell = string | number | undefined | null | { target: string; text: string };
+type Link = { target: string; text: string };
+type Cell = string | number | undefined | null | Link | Link[];
 interface Table {
   key: string;
   title: string;
@@ -44,6 +50,10 @@ function reportTables(view: AnalysisView): Table[] {
     const item = items.get(id);
     return item ? { target: id, text: item.name } : id;
   };
+  const refs = (ids: string[]) => ids.length ? ids.map(id => {
+    const item = items.get(id);
+    return { target: id, text: item?.name ?? id };
+  }) : null;
   const groups = new Map(view.groups.map(g => [g.id, g.name]));
   const membership = new Map<string, string[]>();
   for (const { itemId, groupId } of view.memberships) {
@@ -54,6 +64,59 @@ function reportTables(view: AnalysisView): Table[] {
   function add(key: string, title: string, headers: string[], rows: Cell[][]) {
     if (rows.length) tables.push({ key, title, headers, rows });
   }
+  if (view.comparison) {
+    const delta = view.comparison;
+    add('changes', '이전 결과와 달라진 점', ['추가', '삭제', '원문 변경', '위치 이동', '계획 차이', '조사 범위 차이', '판정 규칙'],
+      [[delta.added.length, delta.removed.length, delta.changed.length, delta.moved.length,
+        delta.planChanged ? '있음' : '없음', delta.scopeChanged ? '있음' : '없음',
+        delta.differentSchema ? '결과 형식 다름 · 공통 조사 범위만 비교' : '같은 형식']]);
+    if (delta.impact) {
+      const i = delta.impact;
+      add('impact', '이전 계획에서 영향을 받을 수 있는 항목', ['의무', '인수 기준', '단계', '작업', '성능 지표'],
+        [[list(i.obligations), list(i.criteria), list(i.stages), list(i.tasks), list(i.metrics)]]);
+    }
+    add('review', '재검토할 연결', ['연결', '이유', '이전 원문', '현재 원문'],
+      delta.reviews.map(r => [r.id, r.reason, list(r.before), list(r.after)]));
+    add('new-runs', '추가된 수행 근거', ['사건', '구분'], delta.evidence.map(r => [r.id, r.reason]));
+    add('source-changes', '원문 변경', ['영역', '항목', '이전 위치', '현재 위치'],
+      delta.sources.map(r => [term(r.area), ref(r.itemId), r.before, r.after]));
+  }
+  const d = view.diagnosis;
+  const procedures = new Map(d.methods.map(p => [p.itemId, p]));
+  const duties = new Map(e.obligations.map(o => [o.id, o]));
+  const targets = new Map(e.performance.map(p => [p.id, p]));
+  const visible = (id: string) => items.has(id);
+  const focused = 'find' in view || 'selected' in view || 'group' in view;
+  for (const aspect of ['scenario','program','component','feature']) {
+    add(aspect, term(aspect) + '별 현황', ['이름', '소속 근거', '적용 기준', '구현 근거', '검증 정의 / 수행 확인', '조건별 판정', '성능', '공백 있는 기준'],
+      d.groups.filter(g => g.aspect === aspect && (!focused || ('group' in view && g.id === view.group))).map(g => [
+        { target: g.id, text: g.name }, (g.explicit ? '명시 · ' : '추정 · ') + g.reason,
+        g.applicable || '미확인', g.implemented,
+        g.procedureIds.length + ' / ' + g.procedureIds.filter(id => procedures.get(id)?.execution === 'executed').length,
+        list(g.obligationIds.map(id => id + ' ' + term(duties.get(id)?.status))),
+        list(g.performanceIds.map(id => id + ' ' + term(targets.get(id)?.status) + ' ' + term(targets.get(id)?.reason))),
+        g.gaps.length,
+      ]));
+  }
+  add('gaps', '적용 기준과 공백', ['기준', '출처', '구현 근거', '절차', '대응 후보', '더 확인할 내용'],
+    d.conditions.filter(c => visible(c.itemId) && c.basis).sort((a,b) => b.gaps.length - a.gaps.length).map(c => [
+      ref(c.itemId), c.basis === 'plan' ? '검토 계획' : c.reason, refs(c.implementationIds), refs(c.procedureIds),
+      refs(c.candidateIds), list(c.gaps),
+    ]));
+  add('unresolved', '기준 대응을 검토할 구현', ['항목', '위치', '이유'],
+    d.unresolved.filter(r => visible(r.itemId)).map(r => [ref(r.itemId), items.get(r.itemId)!.path, r.reason]));
+  add('sources', '문서 상태와 출처', ['원문 ID', '항목', '상태', '판단 근거', '판본'],
+    d.conditions.filter(c => visible(c.itemId)).map(c => [items.get(c.itemId)!.externalId, ref(c.itemId),
+      term(c.state), c.reason, items.get(c.itemId)!.externalRevision]));
+  add('practice', '전체 검증 방식별 현황', ['방식', '절차', '설정 후보', '수행 확인 절차', '현재 사건', '관련 의무'],
+    d.byPractice.map(p => [term(p.kind), p.procedureIds.length, p.configurationIds.length, p.executedIds.length,
+      p.runIds.length, list(p.obligationIds)]));
+  add('methods', '검증 방식과 설정', ['절차', '방식과 원문', '대상 범위', '설정 후보', '검사 기준', '의무', '수행'],
+    d.methods.filter(m => visible(m.itemId)).map(m => [
+      ref(m.itemId), list(m.practices.map(p => term(p.kind) + ' · ' + term(p.state) + ' · ' + p.reason + ' · ' + p.itemId)),
+      m.scopes.length ? list(m.scopes.map(s => term(s.scope) + ' · ' + s.source)) :
+        m.scopeCandidate ? term(m.scopeCandidate) + ' 후보' : '미확인', refs(m.configurationIds), refs(m.assertionIds), list(m.obligationIds), term(m.execution),
+    ]));
   const coverage = {
     '작업 완료': c.tasks, '구현 근거': c.implementation, '절차 연결': c.linked,
     '검증 의무 충족': c.satisfied, '시험 통과': c.tests, '절차 수행': c.execution,
@@ -79,9 +142,9 @@ function reportTables(view: AnalysisView): Table[] {
     e.criteria.map(i => [i.id, list(i.obligationIds), list(i.implementationIds), list(i.candidateIds), term(i.status), i.source]));
   add('duties', '검증 의무', ['ID', '명세', '환경과 조건', '절차', '판정', '남은 이유', '수행과 근거'],
     e.obligations.map(o => [
-      o.id, ref(o.specId), [o.environment, o.condition].filter(Boolean).join(' · '), list(o.procedureIds),
+      o.id, ref(o.specId), [o.environment, o.condition].filter(Boolean).join(' · '), refs(o.procedureIds),
       term(o.status), [o.reason, ...o.excluded.map(x => x.reason)].filter(Boolean).map(term).join(' · '),
-      [...o.assessments.map(a => [a.runId, term(a.status), term(a.reason)].join(' ')), o.source].join(' · '),
+      [...(o.checks ?? []).map(c => c.assertionId + ' · ' + c.reason), ...o.assessments.map(a => [a.runId, term(a.status), term(a.reason)].join(' ')), o.source].join(' · '),
     ]));
   add('metrics', '성능 측정 계획', ['지표', '구간', '환경', '조건', '부하', '예열', '표본', '통계량', '근거'],
     e.metrics.map(m => [m.id, m.boundary, m.environment, m.condition, m.load, m.warmup, m.sampleCount,
@@ -109,7 +172,8 @@ function reportTables(view: AnalysisView): Table[] {
   add('runs', '수행 기록', ['ID', '절차', '판본', '환경과 조건', '기대값', '관찰값', '결과', '보고서 출력', '출처'],
     view.runs.map(r => [
       r.id, ref(r.itemId), r.commit, [r.environment, r.condition].filter(Boolean).join(' · '),
-      r.expected, r.observed, term(r.status), r.output, r.report + ' · 사건 ' + r.event,
+      r.expected, r.observed, term(r.status), r.output, r.report + ' · 사건 ' + r.event +
+        ' · 수행 시각 ' + (r.performedAt ?? '미확인') + ' · 반입 ' + (r.importedAt ?? '미확인'),
     ]));
   add('evidence', '증명 전제와 감사 범위', ['수행 ID', '전제', '남은 증명', '표본 / 모집단', '선정 방법', '근거'],
     e.evidence.map(v => [
@@ -133,7 +197,16 @@ function reportTables(view: AnalysisView): Table[] {
 }
 
 function summary(view: AnalysisView): string[] {
+  const o = view.diagnosis.overview;
   return [
+    '전체 구성 요소 ' + o.components + '개 · 접점 ' + o.interfaces + '개 · 파일 간 정적 참조 ' + o.dependencies + '건',
+    '적용 기준 ' + (o.applicable || '미확인') + ' · 구현 근거 있음 ' + o.implemented + ' · 공백 있음 ' + o.gaps +
+      ' · 기준 대응을 검토할 구현 ' + o.unresolved,
+    '검증 정의 ' + o.procedures + ' · 설정 연결 후보 ' + o.configured + ' · 현재 판본 수행 확인 ' + o.executed,
+    '조사 파일 ' + view.scope.files.length + ' · 조사 제외 ' + view.scope.excluded.length +
+      ' · 한계 ' + view.scope.limits.length,
+    ...(view.parent ? ['비교 기준 ' + view.parent] : []),
+    ...('group' in view ? ['선택 묶음 ' + view.group + ' · 지표의 기준은 전체 계획입니다.'] : []),
     '결과 ' + view.id, '커밋 ' + view.commit,
     view.createdAt + ' · ' + view.reason,
     '표시 항목 ' + view.items.length + '건 · 관계 ' + view.relations.length + '건 · 수행 기록 ' + view.runs.length + '건',
@@ -144,6 +217,7 @@ function summary(view: AnalysisView): string[] {
 }
 
 function markdown(value: Cell): string {
+  if (Array.isArray(value)) return value.map(markdown).join(' · ');
   const text = value && typeof value === 'object' ? value.text + ' · ' + value.target : value;
   return escapeHtml(String(text || text === 0 ? text : '—'))
     .replace(/[\\|[\]*!~]/g, c => '&#' + c.charCodeAt(0) + ';')
@@ -160,21 +234,28 @@ export function renderAnalysisMarkdown(view: AnalysisView): string {
   return lines.join('\n');
 }
 
-function htmlCell(value: Cell): string {
+function htmlCell(value: Cell, page: string | undefined, groups: Map<string, string[]>): string {
+  if (Array.isArray(value)) return value.map(link => htmlCell(link, page, groups)).join('');
   if (value && typeof value === 'object') {
-    return '<a href="#' + escapeHtml(value.target) + '">' + escapeHtml(value.text) + '</a>' +
+    if (value.target.startsWith('view_')) {
+      const href = page ? page + '?group=' + value.target : '#' +
+        (groups.get(value.target)?.[0] ?? 'items');
+      return '<a href="' + escapeHtml(href) + '">' + escapeHtml(value.text) + '</a>';
+    }
+    const href = page && value.target.startsWith('item_') ? page + '/items/' + value.target : '#' + value.target;
+    return '<a href="' + escapeHtml(href) + '">' + escapeHtml(value.text) + '</a>' +
       '<small>' + escapeHtml(value.target.slice(0, 14)) + '…</small>';
   }
   return escapeHtml(String(value || value === 0 ? value : '—'));
 }
 
-function htmlTable(table: Table, page?: string): string {
+function htmlTable(table: Table, groups: Map<string, string[]>, page?: string): string {
   const { key, title, headers, rows } = table;
   const head = headers.map(h => '<th scope="col">' + h + '</th>').join('');
   const body = rows.map(row => {
     const id = key === 'items' ? ' id="' + escapeHtml(String(row[6])) + '"' : '';
     const cells = row.map((cell, n) => {
-      const value = htmlCell(cell);
+      const value = htmlCell(cell, page, groups);
       const link = page && key === 'items' && n === 0
         ? '<a href="' + page + '/items/' + escapeHtml(String(row[6])) + '">' + value + '</a>' : value;
       return '<td>' + link + '</td>';
@@ -205,22 +286,52 @@ small{display:block;color:#48616a;font:12px/1.8 monospace}
 tr:target,tbody tr:hover{background:#fff1c7}tr:target{scroll-margin-block:4rem}
 #items td:nth-child(6){font:12px/1.6 monospace;min-width:22rem}
 svg{display:block;margin:auto}svg text{font:13px system-ui,sans-serif;fill:#183842}svg a:hover rect{stroke:#087f69;stroke-width:2}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));margin:1.5rem 0;gap:.75rem}
+dl div{border-top:3px solid #138566;border-radius:6px;padding:1rem;background:white;box-shadow:0 2px 4px #1230380a}
+dt{font-size:.875rem;font-weight:600;color:#31545e}dd{margin:.25rem 0 0;font-size:1.45rem;font-weight:700}
+dd.hint{font-size:.8rem;font-weight:400;color:#48616a}#gaps td:last-child{color:#873d10;min-width:12rem}
+#methods td:first-child,#gaps td:first-child{min-width:12rem}a:focus-visible{outline:3px solid #e69731}
+@media(max-width:620px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}dl div:last-child{grid-column:span 2}}
 @media print{.table{max-height:none;overflow:visible}nav{display:none}table{font-size:9pt}}
 `;
 
-export function renderAnalysisIndex(ids: string[]): string {
-  const rows = ids.map(id => '<li><a href="/results/' + escapeHtml(id) + '">' + escapeHtml(id) + '</a></li>');
+export function renderAnalysisIndex(input: Awaited<ReturnType<typeof analysisPage>> | string[]): string {
+  const { rows, total, page, pages }: Awaited<ReturnType<typeof analysisPage>> = Array.isArray(input)
+    ? { rows: input.map(id => ({ id, reason: '저장 결과' })), total: input.length, page: 1, pages: 1 } : input;
+  const body = rows.map(row => {
+    const path = '/results/' + escapeHtml(row.id);
+    const detail = row.commit ? '<small>' + escapeHtml(row.createdAt!) + ' · ' + escapeHtml(row.commit) +
+      '</small>항목 ' + row.items + '건 · 수행 기록 ' + row.runs + '건' : '';
+    return '<li><a href="' + path + '"><strong>' + escapeHtml(row.reason) + '</strong></a>' +
+      detail + '<small>' + escapeHtml(row.id) + '</small></li>';
+  }).join('');
+  const pager = '<nav>' + (page > 1 ? '<a href="/results?page=' + (page - 1) + '">이전</a>' : '') +
+    page + ' / ' + pages + (page < pages ? '<a href="/results?page=' + (page + 1) + '">다음</a>' : '') + '</nav>';
   return '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>Unfold Lens 분석 목록</title><style>' + css + 'li{overflow-wrap:anywhere;margin:1rem 0}</style>' +
-    '<header><div><h1>Unfold Lens</h1><p>저장된 분석 결과 ' + ids.length + '건</p></div></header><main>' +
-    (rows.length ? '<ul>' + rows.join('') + '</ul>' : '먼저 CLI에서 <code>unfold-lens analysis scan</code>을 실행하세요.') +
+    '<title>Unfold Lens 분석 목록</title><style>' + css +
+    'ul{padding:0}li{list-style:none;overflow-wrap:anywhere;background:white;padding:1.2rem;margin:1rem 0;border-radius:8px}</style>' +
+    '<header><div><h1>Unfold Lens</h1><p>저장된 분석 결과 ' + total + '건 · 최근 저장 순</p></div></header><main>' +
+    (rows.length ? '<ul>' + body + '</ul>' + pager : '먼저 CLI에서 <code>unfold-lens analysis scan</code>을 실행하세요.') +
     '</main></html>';
 }
 
 export function renderAnalysisHtml(view: AnalysisView, online = false): string {
   const tables = reportTables(view);
   const graph = renderAnalysisGraph(view);
+  const groups = new Map(view.diagnosis.groups.map(g => [g.id, g.itemIds]));
   const page = online ? '/results/' + escapeHtml(view.id) : undefined;
+  const d = view.diagnosis.overview;
+  const coverage = view.evaluation.coverage;
+  const meter = (c: typeof coverage.tasks) => c.denominator === null ? '미확인'
+    : c.denominator ? c.numerator + ' / ' + c.denominator : '대상 없음';
+  const cards = [
+    ['적용 기준', d.applicable || '미확인', d.applicable ? '공백이 있는 기준 ' + d.gaps + '건' : '채택 근거 필요'],
+    ['구현 근거', d.implemented + '건', '대응 검토가 필요한 구현 ' + d.unresolved + '건'],
+    ['작업 완료', meter(coverage.tasks), '전체 계획 기준'],
+    ['검증 의무 충족', meter(coverage.satisfied), '절차 ' + d.procedures + '건 중 수행 확인 ' + d.executed + '건'],
+    ['성능 목표 충족', meter(coverage.performance), '유효한 측정 ' + coverage.measured.numerator + '건'],
+  ].map(([label, value, hint]) => '<div><dt>' + label + '</dt><dd>' + value +
+    '</dd><dd class="hint">' + hint + '</dd></div>').join('');
   const controls = page ? '<nav><a href="/results">결과 목록</a><a href="' + page + '">전체 결과</a></nav>' +
     '<form action="' + page + '" method="get"><input type="search" name="q" aria-label="항목 검색" maxlength="256" ' +
     'placeholder="항목 이름, 그룹, 문서 번호, 경로 검색" value="' +
@@ -230,6 +341,7 @@ export function renderAnalysisHtml(view: AnalysisView, online = false): string {
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Unfold Lens 분석 결과</title>' +
     '<style>' + css + '</style></head><body><header><div><h1>Unfold Lens 분석 결과</h1>' +
     summary(view).map(s => '<p>' + escapeHtml(s) + '</p>').join('') +
-    '</div></header><main>' + controls + '<nav>' + (graph ? '<a href="#graph">관계 그래프</a>' : '') + links + '</nav>' +
-    graph + tables.map(table => htmlTable(table, page)).join('') + '</main></body></html>';
+    '</div></header><main><dl aria-label="전체 현황">' + cards + '</dl>' + controls +
+    '<nav>' + links + (graph ? '<a href="#graph">관계 그래프</a>' : '') + '</nav>' +
+    tables.map(table => htmlTable(table, groups, page)).join('') + graph + '</main></body></html>';
 }

@@ -10,7 +10,7 @@ import {
   CorruptionError,
   SchemaError,
 } from '@unfold-lens/core';
-import { listAnalysisIds, readAnalysis } from '@unfold-lens/store';
+import { analysisPage, listAnalysisIds, readAnalysis } from '@unfold-lens/store';
 import { renderAnalysisHtml, renderAnalysisIndex } from './analysis-report.js';
 
 export interface ExplorerServerOptions {
@@ -65,12 +65,11 @@ function sendError(res: ServerResponse, err: HttpErrorResponse): void {
 }
 
 async function serveAnalysis(
-  root: string, parts: string[], html: boolean, res: ServerResponse, query?: string,
+  root: string, parts: string[], html: boolean, res: ServerResponse, params: URLSearchParams,
 ): Promise<void> {
   if (parts.length === 0) {
-    const results = await listAnalysisIds(root);
-    if (html) sendAnalysisHtml(res, renderAnalysisIndex(results));
-    else sendJson(res, 200, { results });
+    if (html) sendAnalysisHtml(res, renderAnalysisIndex(await analysisPage(root, Number(params.get('page') ?? '1'))));
+    else sendJson(res, 200, { results: await listAnalysisIds(root) });
     return;
   }
   if (parts.length !== 1 && !(parts.length === 3 && parts[1] === 'items')) {
@@ -91,7 +90,7 @@ async function serveAnalysis(
     sendError(res, { status: 404, code: 'ITEM_NOT_FOUND', message: '해당 결과에 항목이 없습니다.' });
     return;
   }
-  const view = analysisView(snapshot, item, query);
+  const view = analysisView(snapshot, item, params.get('q')?.trim() || undefined, params.get('group') ?? undefined);
   if (!html) {
     sendJson(res, 200, view);
     return;
@@ -146,7 +145,7 @@ export function createExplorerRequestListener(
     const segments = rawPathname.split('/').slice(1); // ['api', 'v1', ...]
 
     if (options.analysisRoot && segments[0] === 'results') {
-      return serveAnalysis(options.analysisRoot, segments.slice(1), true, res, parsedUrl.searchParams.get('q')?.trim() || undefined);
+      return serveAnalysis(options.analysisRoot, segments.slice(1), true, res, parsedUrl.searchParams);
     }
 
     if (segments[0] !== 'api' || segments[1] !== 'v1') {
@@ -159,7 +158,7 @@ export function createExplorerRequestListener(
     }
 
     if (options.analysisRoot && segments[2] === 'results') {
-      return serveAnalysis(options.analysisRoot, segments.slice(3), false, res, parsedUrl.searchParams.get('q')?.trim() || undefined);
+      return serveAnalysis(options.analysisRoot, segments.slice(3), false, res, parsedUrl.searchParams);
     }
 
     sendError(res, {

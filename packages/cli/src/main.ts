@@ -1,3 +1,4 @@
+import { updateBranch } from '@unfold-lens/app';
 import process from 'node:process';
 import { EXIT_CODES, getExitCode, type ExitCode } from '@unfold-lens/core';
 import { startExplorerServer } from '@unfold-lens/explorer';
@@ -71,7 +72,39 @@ export async function runCli(
     } else if (parsed.command === 'analysis') {
       const root = global.target ?? io.cwd();
       const payload = parsed.payload;
-      if (payload.action !== 'serve') {
+      if (payload.action === 'watch') {
+        const controller = new AbortController();
+        const stop = () => controller.abort();
+        if (!payload.once && !io.signal) {
+          process.once('SIGINT', stop);
+          process.once('SIGTERM', stop);
+        }
+        const signal = io.signal ?? controller.signal;
+        try {
+          let base = payload.base;
+          let last;
+          do {
+            last = await updateBranch(root, payload.branch, base);
+            base = undefined;
+            if (payload.once || signal.aborted) break;
+            if (last.updates.length) io.stderr('진단 갱신 ' + last.updates.length + '건 · ' + last.result + '\n');
+            await new Promise<void>(resolve => {
+              const done = () => {
+                clearTimeout(timer);
+                signal.removeEventListener('abort', done);
+                resolve();
+              };
+              const timer = setTimeout(done, 5000);
+              signal.addEventListener('abort', done, { once: true });
+            });
+          } while (!signal.aborted);
+          io.stdout(global.json ? formatJson(last) : last.branch + ' · ' + last.head + ' · ' + last.result + '\n' +
+            last.updates.map(r => '  ' + r.commit + ' · ' + r.id + ' · 재검토 ' + r.reviews.length + '\n').join(''));
+        } finally {
+          process.off('SIGINT', stop);
+          process.off('SIGTERM', stop);
+        }
+      } else if (payload.action !== 'serve') {
         io.stdout(await runAnalysisCommand(root, global, payload));
       } else {
         const handle = await startExplorerServer({ analysisRoot: root, host: payload.host, port: payload.port });

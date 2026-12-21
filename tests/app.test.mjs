@@ -8,7 +8,7 @@ import { CorruptionError, SchemaError } from '@unfold-lens/core';
 import { readExternalJsonFile } from '@unfold-lens/store';
 import { writeStaticReport } from '@unfold-lens/explorer';
 import {
-  diffAnalysis, executeAnalysis, listAnalysisIds, queryAnalysis, reviewAnalysisFile, scanAnalysis,
+  diffAnalysis, listAnalysisIds, queryAnalysis, reviewAnalysisFile, scanAnalysis,
 } from '@unfold-lens/app';
 import { makeShipmentRepo } from './reconstruction-helpers.mjs';
 import { shipmentReport2, shipmentReview } from './fixtures/reconstruction/shipment-review.mjs';
@@ -112,10 +112,12 @@ test('Rust·Python·Lean 정적 정의와 합성 보고서를 연결하고 실�
   execFileSync('git', ['add', '--force', ...Object.keys(files)], { cwd: root });
   execFileSync('git', ['commit', '-m', 'Analysis report samples'], { cwd: root });
   const base = await scanAnalysis(root);
-  // 언어별 실행기는 호출하지 않는다. Node 프로세스가 고정된 보고서 문장을 출력한다.
-  const report = (format, text) => executeAnalysis(root, base.id, format, [
-    process.execPath, '-e', 'console.log(process.argv[1])', text,
-  ]);
+  const report = (format, stdout) => {
+    const file = join(root, '.unfold-lens', 'fixture.json');
+    writeFileSync(file, JSON.stringify({ reason: '합성 보고서 반입',
+      report: { format, id: 'fixture', commit: base.commit, environment: 'H', exitCode: 0, stdout } }));
+    return reviewAnalysisFile(root, base.id, file);
+  };
   for (const [format, name, output] of [
     ['rust', 'zero', 'test zero ... ok'],
     ['python', 'test_zero', 'tests/test_check.py::test_zero PASSED [100%]'],

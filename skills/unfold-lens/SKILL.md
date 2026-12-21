@@ -1,6 +1,6 @@
 ---
 name: unfold-lens
-description: Unfold Lens로 Git 저장소의 구조, 구현과 명세의 대응, 개발 진행, 검증 범위와 성능 목표를 분석한다. analysis 결과를 조회·검토·비교하고 허용된 시험 실행을 안내한다.
+description: Unfold Lens로 Git 저장소의 구조, 구현과 명세의 대응, 개발 진행, 검증 범위와 성능 목표를 분석한다. analysis 결과를 조회·검토·비교하고 기존 검증 근거와 공백을 확인한다.
 ---
 
 # Unfold Lens 통합 분석 가이드
@@ -14,16 +14,17 @@ unfold-lens analysis list --target "$PROJECT" --json --non-interactive
 unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --json --non-interactive
 ```
 
-조사를 요청받았을 때만 `REV`에 대상 Git 판본을 지정해 새 결과를 저장한다. 정적 분석은 대상 프로그램을 실행하지 않는다. 시험 실행은 별도 요청으로 구분한다.
+조사를 요청받았을 때만 `REV`에 대상 Git 판본을 지정해 새 결과를 저장한다. 정적 분석은 대상 프로그램을 실행하지 않는다. 대상 명세·코드·시험을 작성하거나 변경하지 않고 CI를 호출하지 않는다.
 
 ```sh
 unfold-lens analysis scan --target "$PROJECT" --commit "$REV" --json --non-interactive
 ```
 
 - `list`의 `results`에서 결과를 고르고 `show` 또는 `scan`이 반환한 `id`·`commit`·`scope`를 기록한다. `scope.excluded`와 `scope.limits`에서 조사 범위를 확인한다. `.unfold-lens/`를 직접 편집하지 않는다.
+- `diagnosis`에서 프로그램·구성 요소·기능·시나리오, 채택한 기준, 검증 방식과 연결 공백을 확인한다. 후보와 미확인을 확정 관계와 구분한다.
 - 관계와 수행 근거 검토는 `unfold-lens-review`, 설명과 지표 해석은 `unfold-lens-explain`, 두 결과의 차이는 `unfold-lens-compare` 절차를 따른다. 모두 같은 결과 ID와 선택한 항목 ID를 전달한다.
-- `analysis apply`로 검토한 관계·계획·수행 자료를 반입할 수 있다. 저장 요청을 받았을 때만 사용한다. `analysis run`은 사용자가 실행할 검증을 지정했고 그 명령을 신뢰할 수 있을 때만 선택한다.
-- 정적 분석은 Markdown과 JavaScript·TypeScript·Rust·Lean·Python을 읽는다. 지원하지 않는 구문과 모호한 연결은 조사 한계로 보고한다.
+- `analysis apply`로 검토한 관계·계획·수행 자료를 반입할 수 있다. 저장 요청을 받았을 때만 사용한다.
+- 정적 분석은 GitHub Actions 설정, Markdown과 JavaScript·TypeScript·Rust·Lean·Python을 읽는다. 지원하지 않는 구문과 모호한 연결은 조사 한계로 보고한다.
 
 ## 웹 조회 요청
 

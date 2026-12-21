@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readdir, writeFile } from 'node:fs/promises';
+import { readdir, writeFile, readFile } from 'node:fs/promises';
 import { makeShipmentRepo } from './reconstruction-helpers.mjs';
 import { shipmentReview, shipmentReport2 } from './fixtures/reconstruction/shipment-review.mjs';
 
@@ -29,6 +29,12 @@ test('AT-04·09·10·13 · Git 분석, 두 차례 반입, 별도 프로세스의
   assert.equal(a1.parent, source.id);
   const show = (...opts) => json(root,'show','--result',a1.id,...opts);
   const rule = show('--item',s2);
+  const scenario = a1.diagnosis.groups.find(g => g.aspect === 'scenario' && g.name === '응답 처리');
+  const focused = show('--group', scenario.id);
+  assert.equal(focused.group, scenario.id);
+  assert.deepEqual(ratios(focused), ratios(a1));
+  assert.ok(focused.items.some(i => i.id === s2));
+  assert.ok(!focused.items.some(i => i.id === s3));
   assert.deepEqual(show('--find','reject shortage').items.map(i => i.id), [v1]);
   assert.deepEqual(show('--find','대상에 없는 이름').items, []);
   assert.equal(rule.selected, s2);
@@ -84,11 +90,22 @@ test('AT-08·14 · 원문 밖 경로·잘못된 반입·민감정보의 사용�
   assert.equal(bad.stdout,'');
 });
 
-test('AT-07 · analysis run으로 실제 TAP 사건을 판본과 시험 정의에 연결하고 원래 결과를 보존한다', async t => {
+test('VT-00 · 대상 명령을 거부하고 기존 TAP 사건만 반입한다', async t => {
   const { root, commit } = await makeShipmentRepo(t);
   const base = json(root, 'scan');
-  const command = ['run', '--result', base.id, '--format', 'tap', '--',
-    process.execPath, '--test', '--test-reporter=tap', 'tests/order.test.ts'];
+  const marker = join(root, 'sentinel');
+  await writeFile(marker, 'keep');
+  const old = spawnSync(process.execPath, args(root, 'run', '--result', base.id, '--format', 'tap', '--',
+    process.execPath, '-e', 'require("fs").writeFileSync(' + JSON.stringify(marker) + ',"modified")'), { encoding: 'utf8' });
+  assert.notEqual(old.status, 0);
+  assert.match(old.stderr, /analysis apply/);
+  assert.equal(await readFile(marker, 'utf8'), 'keep');
+  const file = join(root, 'synthetic-report.json');
+  await writeFile(file, JSON.stringify({ reason: '합성 TAP 보고서', report: {
+    format: 'tap', id: 'ci-8', environment: 'H', commit, exitCode: 0,
+    stdout: 'TAP version 13\nok 1 - approve equal\nok 2 - read stock\nok 3 - reject shortage\n1..3\n',
+  } }));
+  const command = ['apply', '--result', base.id, '--input', file];
   const result = json(root, ...command);
   assert.equal(result.parent, base.id);
   assert.equal(result.commit, commit);
@@ -110,17 +127,10 @@ test('AT-07 · analysis run으로 실제 TAP 사건을 판본과 시험 정의�
 
   const repeated = cli(root, ...command.map(arg => arg === base.id ? result.id : arg));
   const latest = repeated.match(/^분석 결과 (result_[a-f0-9]{64})/)[1];
-  assert.match(repeated, /통과 3 · 실패 0 · 건너뜀 0 · 조사 오류 0/);
-  assert.match(repeated, /통과 · approve equal · stdout:/);
-  assert.equal(json(root, 'show', '--result', latest).runs.length, 6);
-
-  await writeFile(join(root, 'src', 'order.ts'), 'throw new Error("changed");\n');
-  const dirty = spawnSync(process.execPath, args(root, '--json', ...command), { encoding: 'utf8' });
-  assert.equal(dirty.status, 2);
-  assert.match(dirty.stderr, /INTEGRITY_ERROR/);
-  assert.ok(dirty.stderr.includes('src/order.ts'));
-  assert.equal(dirty.stdout, '');
-  const ids = [base.id, result.id, latest].sort();
+  assert.equal(latest, result.id);
+  assert.equal(json(root, 'show', '--result', latest).runs.length, 3);
+  assert.equal(execFileSync('git', ['diff','--stat'], { cwd: root, encoding: 'utf8' }), '');
+  const ids = [base.id, result.id].sort();
   assert.deepEqual(json(root, 'list').results, ids);
   assert.deepEqual(await readdir(join(root, '.unfold-lens')), ['analysis']);
   assert.deepEqual((await readdir(join(root, '.unfold-lens', 'analysis'))).sort(), ['.gitignore', ...ids.map(id => id + '.json')]);

@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdir, writeFile, readFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { executeAnalysis, scanAnalysis, listAnalysisIds } from '@unfold-lens/app';
-import { IntegrityError, SchemaError } from '@unfold-lens/core';
+import { parseAnalysisReport, scanAnalysis, listAnalysisIds } from '@unfold-lens/app';
+import { SchemaError } from '@unfold-lens/core';
 import { makeShipmentRepo } from './reconstruction-helpers.mjs';
 
 // 사건 식별·실패 처리를 고립시킨다. 실제 언어별 도구의 성공을 가정하지 않는다.
@@ -14,9 +14,12 @@ async function fixture(t, files) {
   execFileSync('git', ['add', '-f', ...Object.keys(files)], { cwd: root });
   execFileSync('git', ['commit', '-qm', 'Verification subjects'], { cwd: root });
   const base = await scanAnalysis(root);
-  const report = (format, output, code = 0, stream = 'stdout') => executeAnalysis(root, base.id, format, [
-    process.execPath, '-e', 'process.' + stream + '.write(process.argv[1]); process.exitCode = ' + code, output,
-  ]);
+  const report = async (format, output, exitCode = 0, stream = 'stdout') => {
+    const { runs, limits } = parseAnalysisReport(base, {
+      format, id: 'fixture', commit: base.commit, environment: 'H', exitCode, [stream]: output,
+    });
+    return { runs, scope: { limits } };
+  };
   return { root, base, report };
 }
 
@@ -62,14 +65,13 @@ test('Lean · 증명 본문의 한계와 미완성·잘린 공리 목록을 성�
   assert.equal(partial.runs[0].observed, undefined);
 });
 
-test('실행이 중단되면 결과와 임시 파일을 남기지 않고 대상 변경은 자동 복구하지 않는다', async t => {
+test('외부 보고서가 명령을 포함하거나 출력 한도를 넘으면 거부한다', async t => {
   const { root } = await makeShipmentRepo(t);
   const base = await scanAnalysis(root);
-  const run = (script, timeout) => executeAnalysis(root, base.id, 'tap', [process.execPath, '-e', script], timeout);
-  await assert.rejects(run('setTimeout(() => {}, 30000)', 100), /시간 초과/);
-  await assert.rejects(run('process.stdout.write("x".repeat(8 * 1024 * 1024 + 1))'), /8 MiB/);
-  await assert.rejects(run('require("fs").writeFileSync("evidence.txt", "keep")'), IntegrityError);
-  assert.equal(await readFile(join(root, 'evidence.txt'), 'utf8'), 'keep');
+  const sample = { format: 'tap', id: 'fixture', commit: base.commit, environment: 'H', exitCode: 0 };
+  for (const invalid of [{ command: 'node' }, { stdout: 'x'.repeat(8 * 1024 * 1024 + 1) }, { commit: 'HEAD' }]) {
+    assert.throws(() => parseAnalysisReport(base, { ...sample, ...invalid }), SchemaError);
+  }
   assert.deepEqual(await listAnalysisIds(root), [base.id]);
   assert.deepEqual(await readdir(join(root, '.unfold-lens')), ['analysis']);
   assert.deepEqual((await readdir(join(root, '.unfold-lens/analysis'))).sort(), ['.gitignore', base.id + '.json']);

@@ -31,7 +31,7 @@ test('CLI · 단일 analysis 명령의 도움말과 버전, 폐지한 명령의 
   assert.deepEqual(CLI_COMMANDS, ['analysis']);
   const help = invoke(root, ['--help']);
   assert.match(help, /unfold-lens analysis/);
-  for (const action of ['scan', 'list', 'show', 'apply', 'run', 'diff', 'serve']) {
+  for (const action of ['scan', 'list', 'show', 'apply', 'watch', 'diff', 'serve']) {
     assert.ok(help.includes('  ' + action), action);
   }
   assert.deepEqual(invoke(root, ['analysis', '--json', '--help']), { command: 'help', text: help });
@@ -67,17 +67,7 @@ test('CLI · 작업별 옵션, 숫자 범위, 중복 값과 실행 명령의 경
   ]) {
     assert.throws(() => parseCliArgs(['analysis', ...args]), CliUsageError, args.join(' '));
   }
-  const args = ['node', 'path with spaces', '--target', 'another folder', '--result', 'Q', '--json', '--'];
-  for (const format of ['tap', 'rust', 'python', 'lean']) {
-    const parsed = parseCliArgs([
-      '--target', 'project', 'analysis', 'run', '--result=R', '--format', format, '--timeout=10',
-      '--non-interactive', '--', ...args,
-    ]);
-    assert.equal(parsed.global.target, 'project');
-    assert.equal(parsed.global.json, false);
-    assert.equal(parsed.global.nonInteractive, true);
-    assert.deepEqual(parsed.payload, { action: 'run', format, args, result: 'R', timeoutMs: 10 });
-  }
+  assert.throws(() => parseCliArgs(['--target', 'project', 'analysis', ...run, '--', 'node']), /analysis apply/);
 });
 
 test('CLI · 정적 조사 후 작업 트리가 바뀌어도 저장 결과와 보고서를 JSON 한 건으로 읽는다', async t => {

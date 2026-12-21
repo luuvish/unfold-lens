@@ -35,12 +35,15 @@ export function applyAnalysisReview(base: AnalysisSnapshot, input: unknown): Ana
     assertAnalysis(source && base.items.includes(source), '분류의 근거가 될 원본 항목을 찾을 수 없습니다.');
     const area = row.area;
     assertAnalysis(area === 'spec' || area === 'implementation' || area === 'verification', '영역이 잘못되었습니다.');
+    assertAnalysis(area === source.area || (area === 'verification' && ['check','audit'].includes(required(row.kind))),
+      '원본에 없는 명세·구현·시험을 등록할 수 없습니다.');
     const group = required(row.group);
     const groupId = analysisId('group', [area, group]);
     const key = 'review/' + required(row.key);
     const id = analysisId('item', [area, key]);
     const { path, start, end, evidence } = source;
     const draft = {
+      ...(area === 'spec' && source.criterion ? { criterion: source.criterion } : {}),
       path, start, end, area, key, kind: required(row.kind), name: required(row.name),
       ...(row.condition !== undefined ? { condition: required(row.condition) } : {}),
     } as const;
@@ -66,15 +69,16 @@ export function applyAnalysisReview(base: AnalysisSnapshot, input: unknown): Ana
     const link = relationFor(entry as unknown as RelationDraft, from, to, 'review');
     links.set(link.id, link);
   }
+  const importedAt = new Date().toISOString();
   const runs = new Map(base.runs.map(run => [run.id, run]));
   for (const entry of entries(patch.runs, [
-    'id', 'itemId', 'commit', 'environment', 'report', 'event', 'status', 'expected', 'observed', 'output', 'condition',
+    'id', 'itemId', 'commit', 'environment', 'report', 'event', 'status', 'expected', 'observed', 'output', 'condition', 'externalId', 'performedAt',
   ])) {
     const id = required(entry.id);
     const existing = runs.get(id);
-    assertAnalysis(!existing || canonicalJson(existing) === canonicalJson(entry),
+    assertAnalysis(!existing || canonicalJson({ ...existing, importedAt: undefined }) === canonicalJson(entry),
       '같은 수행 ID에 서로 다른 보고 내용이 있습니다.');
-    runs.set(id, entry as unknown as AnalysisRun);
+    if (!existing) runs.set(id, { ...entry, importedAt } as unknown as AnalysisRun);
   }
   for (const change of entries(patch.renameGroups, ['id','name'])) {
     const group = groups.get(required(change.id));
@@ -95,11 +99,16 @@ export function applyAnalysisReview(base: AnalysisSnapshot, input: unknown): Ana
     canonicalJson({ value }) !== canonicalJson({ value: base[key as keyof AnalysisSnapshot] }));
   if (!changed && !lineage.length) return base;
   return sealAnalysis({
-    ...base, ...fields, lineage: [...derived, ...lineage], parent: base.id, reason, createdAt: new Date().toISOString(),
+    ...base, schema: 'unfold-lens/analysis/2', comparison: undefined, ...fields, lineage: [...derived, ...lineage], parent: base.id, reason, createdAt: new Date().toISOString(),
   });
 }
 
-export function selectAnalysis(snapshot: AnalysisSnapshot, itemId?: string, find?: string) {
+export function selectAnalysis(snapshot: AnalysisSnapshot, itemId?: string, find?: string, group?: { id: string; itemIds: string[] }) {
+  if (group) {
+    assertAnalysis(!itemId && !find, '묶음, 항목, 검색어 중 하나만 선택하세요.');
+    const ids = new Set(group.itemIds);
+    return { ...subset(snapshot, ids, snapshot.relations.filter(r => ids.has(r.from) && ids.has(r.to))), group: group.id };
+  }
   if (find !== undefined) {
     assertAnalysis(!itemId && find.trim() && find.length <= 256, '검색어는 1~256자로 지정하세요.');
     const word = find.trim().toLowerCase();

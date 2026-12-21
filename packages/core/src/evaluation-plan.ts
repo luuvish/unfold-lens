@@ -1,9 +1,11 @@
 import { SchemaError } from './errors.js';
-import type { AnalysisItem, AnalysisRun } from './analysis.js';
+import type { AnalysisItem, AnalysisRun, AnalysisRelation } from './analysis.js';
 
 export interface EvaluationInput {
+  readonly schema?: string;
+  readonly relations?: readonly AnalysisRelation[];
   readonly commit: string;
-  readonly items: readonly Pick<AnalysisItem, 'id' | 'area' | 'kind' | 'name'>[];
+  readonly items: readonly Pick<AnalysisItem, 'id' | 'area' | 'kind' | 'name' | 'criterion'>[];
   readonly runs: readonly AnalysisRun[];
   readonly plan?: unknown;
 }
@@ -83,6 +85,8 @@ const readPlan = record({
     ...identified, specId: text, method: oneOf('test', 'check', 'proof', 'audit'),
     environment: text, condition: optional(text), expected: optional(text), procedureIds: ids,
     requirement: optional(oneOf('required', 'supplemental', 'not-applicable', 'unreviewed', 'unknown')),
+    testScope: optional(oneOf('unit', 'integration', 'e2e')),
+    checks: optional(list(record({ procedureId: text, assertionId: text, reason: text }))),
     auditScope: optional(oneOf('sample', 'population')),
   }),
   evidence: rows({
@@ -146,6 +150,12 @@ export function parseEvaluationPlan(input: EvaluationInput): ParsedPlan {
     if (result.area !== area) invalid(area, '항목의 영역이 맞지 않습니다.');
     return result;
   };
+  const requireApplicable = (id: string) => {
+    const state = item(id, 'spec').criterion?.state;
+    if (input.schema === 'unfold-lens/analysis/2' && state && !['accepted', 'unknown'].includes(state)) {
+      invalid('specId', '참고·제안·보류·대체 원문을 필수 조건으로 집계할 수 없습니다.');
+    }
+  };
   const method = (id: string) => item(id, 'verification').kind;
   for (const run of input.runs) {
     if (!['test', 'check', 'proof', 'audit'].includes(method(run.itemId))) {
@@ -153,8 +163,17 @@ export function parseEvaluationPlan(input: EvaluationInput): ParsedPlan {
     }
   }
   for (const o of plan.obligations) {
-    item(o.specId, 'spec');
+    if (!o.requirement || o.requirement === 'required') requireApplicable(o.specId);
+    else item(o.specId, 'spec');
     if (o.procedureIds.some(id => method(id) !== o.method)) invalid('obligations', '검증 방법이 맞지 않습니다.');
+    if (o.testScope && o.method !== 'test') invalid('testScope', '시험의 대상 범위만 지정할 수 있습니다.');
+    for (const check of o.checks ?? []) {
+      if (o.method !== 'test' || !o.procedureIds.includes(check.procedureId) || method(check.assertionId) !== 'assertion'
+        || !input.relations?.some(r => r.kind === 'contains' && r.origin === 'extractor' && r.state === 'confirmed'
+          && r.from === check.procedureId && r.to === check.assertionId)) {
+        invalid('obligations.checks', '해당 시험에 속한 단언과 채택 사유가 필요합니다.');
+      }
+    }
     if (o.auditScope && o.method !== 'audit') invalid('auditScope', '감사 의무에만 적용할 수 있습니다.');
   }
   const annotated = new Set<string>();
@@ -197,7 +216,7 @@ export function parseEvaluationPlan(input: EvaluationInput): ParsedPlan {
     }
   }
   for (const r of plan.performance) {
-    item(r.specId, 'spec');
+    requireApplicable(r.specId);
     checked(metrics, r.metricId, 'performance.metricId');
     if ((r.basis === 'changePercent') !== Boolean(r.baselineCommit)) {
       invalid('performance', '증가율 기준일 때만 기준 판본을 지정하세요.');

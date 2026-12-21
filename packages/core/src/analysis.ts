@@ -6,7 +6,13 @@ import { isValidCommitHash } from './schema.js';
 export interface AnalysisFile { path: string; text: string }
 export type AnalysisArea = 'spec' | 'implementation' | 'verification';
 
+export const criterionStates = ['accepted', 'proposed', 'deferred', 'superseded', 'reference', 'unknown'] as const;
+export type CriterionState = typeof criterionStates[number];
 export interface ItemDraft {
+  references?: string[];
+  criterion?: { state: CriterionState; reason: string };
+  practice?: 'example' | 'property' | 'snapshot' | 'fuzz';
+  testScope?: 'unit' | 'integration' | 'e2e';
   key: string;
   path: string;
   start: number;
@@ -41,6 +47,9 @@ export interface AnalysisRun {
   commit: string;
   environment: string;
   report: string;
+  externalId?: string;
+  performedAt?: string;
+  importedAt?: string;
   event: string;
   status: 'passed' | 'failed' | 'skipped' | 'error';
   expected?: string;
@@ -72,8 +81,25 @@ export interface AnalysisScope {
   limits: string[];
 }
 
+export interface AnalysisComparison {
+  base: string;
+  reviewBase?: string;
+  added: string[];
+  removed: string[];
+  changed: string[];
+  moved: string[];
+  planChanged: boolean;
+  scopeChanged: boolean;
+  differentSchema: boolean;
+  impact?: { obligations: string[]; criteria: string[]; stages: string[]; tasks: string[]; metrics: string[] };
+  sources: { itemId: string; area: AnalysisArea; before?: string; after?: string }[];
+  evidence: { id: string; reason: string }[];
+  reviews: { id: string; reason: string; itemIds: string[]; before: string[]; after: string[] }[];
+}
+
 export interface AnalysisSnapshot {
-  schema: 'unfold-lens/analysis/1';
+  comparison?: AnalysisComparison;
+  schema: 'unfold-lens/analysis/1' | 'unfold-lens/analysis/2';
   id: string;
   commit: string;
   createdAt: string;
@@ -118,13 +144,14 @@ export function relationFor(
 }
 
 export function itemRevision(item: Omit<ItemDraft, 'group'>, digest: string): string {
-  const { area, kind, name, condition, externalId, externalRevision } = item;
-  return analysisId('revision', { area, kind, name, condition, externalId, externalRevision, digest });
+  const { area, kind, name, condition, externalId, externalRevision, criterion, practice, testScope, references } = item;
+  return analysisId('revision', { area, kind, name, condition, externalId, externalRevision, digest, criterion, practice, testScope, references });
 }
 
 export function buildAnalysis(
   commit: string, files: readonly AnalysisFile[], data: Extraction,
   excluded: AnalysisScope['excluded'] = [],
+  cached?: Pick<AnalysisSnapshot, 'items' | 'groups' | 'memberships'> & Pick<AnalysisScope, 'files'>,
 ): AnalysisSnapshot {
   const sources = new Map(files.map(file => [file.path, {
     lines: file.text.split(/\r\n?|\n/), digest: analysisId('file', file.text),
@@ -154,14 +181,16 @@ export function buildAnalysis(
     const link = relationFor(draft, from, to, 'extractor');
     relations.set(link.id, link);
   }
-  return sealAnalysis({
-    schema: 'unfold-lens/analysis/1', commit, createdAt: new Date().toISOString(),
+  return connectReferences({
+    schema: 'unfold-lens/analysis/2', commit, createdAt: new Date().toISOString(),
     reason: 'Git 커밋 정적 분석',
     scope: {
-      files: [...sources].map(([path, source]) => ({ path, digest: source.digest, lines: source.lines.length })),
+      files: [...[...sources].map(([path, source]) => ({ path, digest: source.digest, lines: source.lines.length })),
+        ...(cached?.files ?? [])],
       excluded, limits: data.limits,
     },
-    items: [...byKey.values()], groups: [...groups.values()], memberships,
+    items: [...byKey.values(), ...(cached?.items ?? [])], groups: [...groups.values(), ...(cached?.groups ?? [])],
+    memberships: [...memberships, ...(cached?.memberships ?? [])],
     relations: [...relations.values()], runs: [], lineage: [],
   });
 }
@@ -176,7 +205,7 @@ function unique<T extends { id: string }>(entries: T[], label: string): Map<stri
 }
 
 export function validateAnalysis(s: AnalysisSnapshot): void {
-  assertAnalysis(s && !Object.hasOwn(s, 'legacy') && s.schema === 'unfold-lens/analysis/1' && text(s.commit) && isValidCommitHash(s.commit)
+  assertAnalysis(s && !Object.hasOwn(s, 'legacy') && ['unfold-lens/analysis/1','unfold-lens/analysis/2'].includes(s.schema) && text(s.commit) && isValidCommitHash(s.commit)
     && text(s.reason) && text(s.createdAt) && Number.isFinite(Date.parse(s.createdAt))
     && (s.parent === undefined || /^result_[a-f0-9]{64}$/.test(s.parent)), '분석 결과의 형식 또는 판본이 잘못되었습니다.');
   for (const entries of [s.items, s.groups, s.memberships, s.relations, s.runs, s.lineage,
@@ -184,6 +213,18 @@ export function validateAnalysis(s: AnalysisSnapshot): void {
     assertAnalysis(Array.isArray(entries), '분석 결과에 필요한 목록이 없습니다.');
   }
   assertAnalysis(s.id === snapshotId(s), '분석 결과 내용 ID가 일치하지 않습니다.');
+  if (s.comparison) {
+    const c = s.comparison;
+    assertAnalysis(c.base === s.parent && !!s.parent && (!c.reviewBase || /^result_[a-f0-9]{64}$/.test(c.reviewBase))
+      && [c.added, c.removed, c.changed, c.moved].every(a => Array.isArray(a) && a.every(text))
+      && (!c.impact || [c.impact.obligations, c.impact.criteria, c.impact.stages, c.impact.tasks, c.impact.metrics]
+        .every(a => Array.isArray(a) && a.every(text)))
+      && Array.isArray(c.sources) && c.sources.every(r => text(r.itemId) && (text(r.before) || text(r.after)))
+      && Array.isArray(c.evidence) && c.evidence.every(r => text(r.id) && text(r.reason))
+      && Array.isArray(c.reviews) && c.reviews.every(r => text(r.id) && text(r.reason)
+        && [r.itemIds, r.before, r.after].every(a => Array.isArray(a) && a.every(text))),
+      '비교 기준과 변경 사유를 확인하세요.');
+  }
   const items = unique(s.items, '항목');
   const groups = unique(s.groups, '그룹');
   unique(s.runs, '수행');
@@ -201,6 +242,10 @@ export function validateAnalysis(s: AnalysisSnapshot): void {
     assertAnalysis(file && Number.isSafeInteger(start) && Number.isSafeInteger(end)
       && start >= 1 && end >= start && end <= file.lines && text(key) && text(item.name)
       && text(item.kind) && ['spec','implementation','verification'].includes(area)
+      && (item.references === undefined || (Array.isArray(item.references) && item.references.every(text)))
+      && (item.criterion === undefined || (area === 'spec' && criterionStates.includes(item.criterion?.state) && text(item.criterion.reason)))
+      && (item.practice === undefined || (area === 'verification' && ['example','property','snapshot','fuzz'].includes(item.practice)))
+      && (item.testScope === undefined || (area === 'verification' && ['unit','integration','e2e'].includes(item.testScope)))
       && id === analysisId('item', [area, item.identityKey ?? key]) && typeof evidence?.excerpt === 'string'
       && /^range_[a-f0-9]{64}$/.test(evidence.digest)
       && evidence.id === analysisId('source', [s.commit, path, file.digest, start, end])
@@ -225,10 +270,12 @@ export function validateAnalysis(s: AnalysisSnapshot): void {
   }
   for (const run of s.runs) {
     const item = items.get(run.itemId);
-    assertAnalysis(item?.area === 'verification' && item.kind !== 'assertion'
+    assertAnalysis(item?.area === 'verification' && ['test','check','proof','audit'].includes(item.kind)
       && text(run.commit) && isValidCommitHash(run.commit) && text(run.environment) && text(run.report) && text(run.event)
       && ['passed','failed','skipped','error'].includes(run.status)
-      && [run.expected, run.observed, run.output, run.condition].every(v => v === undefined || text(v)),
+      && [run.performedAt, run.importedAt].every(v => v === undefined || (text(v) &&
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v))))
+      && [run.externalId, run.expected, run.observed, run.output, run.condition].every(v => v === undefined || text(v)),
       '수행 대상, 보고서, 환경 또는 관측 내용이 잘못되었습니다.');
   }
   for (const line of s.lineage) {
@@ -241,4 +288,37 @@ export function sealAnalysis(body: Omit<AnalysisSnapshot, 'id'>): AnalysisSnapsh
   const result = { ...body, id: snapshotId(body) };
   validateAnalysis(result);
   return result;
+}
+
+/** 문서 재사용 뒤에도 전체 식별자 색인으로 대응을 다시 구한다. 중복 번호는 자동 선택하지 않는다. */
+function connectReferences(result: Omit<AnalysisSnapshot, 'id'>) {
+  const specs = new Map<string, AnalysisItem | null>();
+  const functions = new Map<string, AnalysisItem | null>();
+  for (const item of result.items) {
+    if (item.area === 'spec' && item.externalId) specs.set(item.externalId, specs.has(item.externalId) ? null : item);
+    if (item.kind === 'function') functions.set(item.name, functions.has(item.name) ? null : item);
+  }
+  const links = new Map(result.relations.map(link => [link.id, link]));
+  const limits = new Set(result.scope.limits);
+  function candidate(from: AnalysisItem, to: AnalysisItem, reason: string) {
+    const relation = relationFor({
+      from: from.id, to: to.id, kind: from.area === 'verification' ? 'verifies' : 'implements',
+      state: 'candidate', reason, condition: from.condition,
+    }, from, to, 'extractor');
+    if (!links.has(relation.id)) links.set(relation.id, relation);
+  }
+  for (const item of result.items) {
+    for (const id of item.references ?? []) {
+      const spec = specs.get(id);
+      if (spec) candidate(item, spec, '선언 앞 주석이 원문 ID ' + id + '를 참조함');
+      else limits.add(item.path + ':' + item.start + ' — 참조 ' + id + '의 원문을 하나로 특정하지 못함');
+    }
+    if (item.area === 'spec' && item.externalId && item.criterion?.state !== 'reference') {
+      for (const match of item.name.matchAll(/\x60([A-Za-z_$][\w$.]*)(?:\(\))?\x60/g)) {
+        const fn = functions.get(match[1]);
+        if (fn) candidate(fn, item, '원문에 표기된 함수 이름과 일치함');
+      }
+    }
+  }
+  return sealAnalysis({ ...result, relations: [...links.values()], scope: { ...result.scope, limits: [...limits] } });
 }

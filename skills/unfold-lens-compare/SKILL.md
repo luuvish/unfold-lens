@@ -16,7 +16,7 @@ unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --json --non-in
 ```
 
 1. 양쪽 `commit`과 `scope`를 먼저 대조한다. `added`·`removed`·`changed`·`moved`를 구별하고 `relationsToReview`와 `possiblyAffected`는 영향 확인이 필요한 후보로 설명한다.
-2. `runsAdded`·`runsAbsent`와 `planChanged`를 확인한다. 한 결과에 없는 기록은 수행하지 않았다는 근거가 되지 않는다. 다른 판본의 통과를 현재 판본의 판정으로 승계하지 않는다.
+2. `reviews`에서 전후 위치와 재검토 사유를 읽는다. `evidence`의 반입 시점과 실제 수행 시점을 구분한다. `runsAdded`·`runsAbsent`와 `planChanged`를 확인한다. 한 결과에 없는 기록은 수행하지 않았다는 근거가 되지 않는다. 다른 판본의 통과를 현재 판본의 판정으로 승계하지 않는다.
 3. `before.coverage`와 `after.coverage`에서 `members`·`confirmed`·`remaining`을 대조해 분모 변화와 같은 대상의 진행을 나눈다. 성능은 측정 단위·환경·부하·기준 판본을 대조한 뒤 판정 근거를 연결한다.
 
 `--json` 응답은 성공한 경우 표준 출력의 JSON 한 건을 읽는다. 실패했다면 표준 오류와 종료 코드를 확인하고 분석 결과나 대상 소스를 직접 수정하지 않는다.

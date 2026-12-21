@@ -20,3 +20,5 @@ unfold-lens analysis show --target "$PROJECT" --result "$RESULT" --format markdo
 - 성능은 `measurements`에서 비교 가능한 조건과 제외 사유를 읽고 `performance`의 절대 시간과 변화율을 따로 보고한다. 비교 기준이 없으면 회귀를 단정하지 않는다.
 
 `--json` 응답은 성공한 경우 표준 출력의 JSON 한 건을 읽는다. 실패했다면 표준 오류와 종료 코드를 확인하고 분석 결과나 대상 소스를 직접 수정하지 않는다.
+
+`diagnosis.overview`에서 전체 현황을 먼저 확인한다. `groups`의 추론 근거와 `conditions`의 적용 근거, `unresolved`의 기준 미확인 사유를 연결한다. `methods`에서 절차·단언·설정 후보와 현재 수행 기록을 구별한다. `missing-check`는 해당 의무와 단언의 대응 근거가 필요한 상태다.

@@ -55,9 +55,18 @@ test('AT-13·14 GET 결과·항목·현황판은 같은 결과를 읽고 HTTP �
   const files = before.map(id => join(root, '.unfold-lens', 'analysis', id + '.json'));
   const originals = await Promise.all(files.map(path => readFile(path, 'utf8')));
   assert.deepEqual(await (await fetch(api)).json(), { results: before });
-  assert.ok((await (await fetch(server.url + '/results')).text()).includes(a1.id));
+  const index = await (await fetch(server.url + '/results')).text();
+  for (const field of [a1.id, a1.createdAt, a1.commit, '수행 기록 1건']) assert.ok(index.includes(field));
+  assert.doesNotMatch(index, /<script/i);
+  assert.equal((await fetch(server.url + '/results?page=0')).status, 400);
   const search = await (await fetch(api + '/' + a1.id + '?q=reject%20shortage')).json();
   assert.deepEqual(search.items.map(i => i.id), [v1]);
+  const group = analysisView(a1).diagnosis.groups.find(g => g.aspect === 'feature' && g.name === 'ship');
+  const focused = await (await fetch(api + '/' + a1.id + '?group=' + group.id)).json();
+  assert.deepEqual(focused, JSON.parse(JSON.stringify(analysisView(a1, undefined, undefined, group.id))));
+  assert.ok(focused.items.some(i => i.id === v1));
+  assert.match(await (await fetch(page + '?group=' + group.id)).text(), /적용 기준과 공백/);
+  assert.equal((await fetch(page + '?group=' + group.id + '&q=ship')).status, 400);
   const htmlSearch = await (await fetch(page + '?q=reject%20shortage')).text();
   assert.ok(htmlSearch.includes('/items/' + v1));
   for (const item of [undefined, v1]) {

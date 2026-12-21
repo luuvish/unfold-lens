@@ -712,3 +712,32 @@ export async function gitListCommitFiles(
     });
   }
 }
+
+/** 로컬 브랜치만 허용하고, 확정한 해시에서 첫 번째 부모만 따라간다. */
+export async function localBranchHead(root: string, branch: string): Promise<string> {
+  if (!branch || branch.trim() !== branch || branch.startsWith('-')) throw new SchemaError('로컬 브랜치 이름이 필요합니다.');
+  const ref = 'refs/heads/' + branch;
+  try {
+    await execGitText(root, ['check-ref-format', ref]);
+    const { stdout } = await execGitText(root, ['show-ref', '--verify', '--hash', ref]);
+    const hash = stdout.trim();
+    if (isValidCommitHash(hash)) return hash;
+  } catch (error) {
+    if (error instanceof ToolUnavailableError) throw error;
+  }
+  throw new SchemaError('지정한 로컬 브랜치를 확인할 수 없습니다. 마지막 성공 지점을 유지합니다.');
+}
+
+export class BranchHistoryError extends SchemaError {}
+
+export async function firstParentChanges(root: string, base: string, head: string) {
+  if (![base, head].every(isValidCommitHash)) throw new SchemaError('전체 커밋 해시가 필요합니다.');
+  if (base === head) return [];
+  const { stdout } = await execGitText(root, ['rev-list', '--first-parent', '--parents', head, '^' + base]);
+  const chain = stdout.trim().split('\n').map(row => row.split(' '));
+  if (chain[0][0] !== head || chain.at(-1)?.[1] !== base ||
+    chain.some(([hash, parent], n) => !isValidCommitHash(hash) || (n + 1 < chain.length && parent !== chain[n+1][0]))) {
+    throw new BranchHistoryError('브랜치 첫 부모 이력이 연결되지 않습니다. 마지막 성공 지점을 유지합니다.');
+  }
+  return chain.map(row => row[0]).reverse();
+}
